@@ -23,13 +23,20 @@ def replay_split(replay_name: str) -> str:
 class SequenceDataset(Dataset):
     """Return 120-frame windows of state, action, input, and next-frame targets."""
 
-    def __init__(self, files: list[Path], sequence_length: int = 120) -> None:
+    def __init__(self, files: list[Path], sequence_length: int = 120, window_stride: int = 120) -> None:
         self.sequence_length = sequence_length
+        self.cache: dict[Path, dict[str, np.ndarray]] = {}
         self.windows: list[tuple[Path, int]] = []
         for path in files:
-            data = np.load(path, allow_pickle=False)
-            frame_count = data["state"].shape[0]
-            for start in range(0, frame_count - sequence_length):
+            with np.load(path, allow_pickle=False) as data:
+                replay_data = {
+                    "state": data["state"],
+                    "action": data["action"],
+                    "input": data["input"],
+                }
+            frame_count = replay_data["state"].shape[0]
+            self.cache[path] = replay_data
+            for start in range(0, frame_count - sequence_length + 1, window_stride):
                 self.windows.append((path, start))
 
     def __len__(self) -> int:
@@ -37,7 +44,7 @@ class SequenceDataset(Dataset):
 
     def __getitem__(self, index: int) -> dict[str, torch.Tensor]:
         path, start = self.windows[index]
-        data = np.load(path, allow_pickle=False)
+        data = self.cache[path]
         stop = start + self.sequence_length
 
         state = data["state"][start:stop]

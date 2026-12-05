@@ -10,4 +10,4 @@ def test_world_model_shapes():
     output = model(state, controller)
 
     assert output["state_delta"].shape == (4, 120, 2, 12)
-    assert output["action_logits"].shape == (4, 120, 2, 400)
+    assert output["action_logits"].shape == (4, 120, 2, 525)
