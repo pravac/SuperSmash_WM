@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from src.baselines import constant_velocity, copy_last, position_error
+from src.baselines import constant_velocity, copy_last, position_error, rollout as baseline_rollout
 from src.dataset import discover_split_files
 from src.model import MeleeWorldModel
 
@@ -86,12 +86,12 @@ def main() -> None:
     for path in test_files[:20]:
         with np.load(path, allow_pickle=False) as data:
             state = data["state"]
-        for horizon in (1, 10, 60):
-            if horizon >= len(state):
-                continue
-            for name, predictor in (("copy_last", copy_last), ("constant_velocity", constant_velocity)):
-                predicted = predictor(state[0:horizon + 1].copy())
-                baseline_position[name][horizon].append(position_error(predicted[-1:], state[horizon:horizon + 1]))
+        for name, predictor in (("copy_last", copy_last), ("constant_velocity", constant_velocity)):
+            outputs = baseline_rollout(state[0:1].copy(), np.zeros((60, 2, 12)), predictor)
+            for horizon in (1, 10, 60):
+                if horizon >= len(state) or horizon not in outputs:
+                    continue
+                baseline_position[name][horizon].append(position_error(outputs[horizon], state[horizon:horizon + 1]))
 
     for name in ("copy_last", "constant_velocity"):
         summary[name]["position_error"] = {

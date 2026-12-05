@@ -67,8 +67,10 @@ A 100-batch GPU smoke run completed on GPU 2:
 - 1-frame open-loop position error: 2.38 units.
 - 10-frame open-loop position error: 22.29 units.
 - 60-frame open-loop position error: 156.61 units.
+- Copy-last baseline 60-frame position error: 0.50 units.
+- Constant-velocity baseline 60-frame position error: 0.50 units.
 
-These are partial smoke results, not final 1,000-replay benchmark results.
+These are partial smoke results, not final 1,000-replay benchmark results. The GRU has not converged and must be compared after a full 1,000-replay training run.
 
 ## Reproducibility
 
