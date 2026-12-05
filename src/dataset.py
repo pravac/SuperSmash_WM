@@ -36,7 +36,8 @@ class SequenceDataset(Dataset):
                 }
             frame_count = replay_data["state"].shape[0]
             self.cache[path] = replay_data
-            for start in range(0, frame_count - sequence_length + 1, window_stride):
+            usable_frames = frame_count - 1
+            for start in range(0, usable_frames - sequence_length + 1, window_stride):
                 self.windows.append((path, start))
 
     def __len__(self) -> int:
