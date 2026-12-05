@@ -73,6 +73,10 @@ Epoch 19 completed on GPU 2. The latest checkpoint reports:
 
 These are small-sample held-out smoke results, not final 1,000-replay benchmark results. The GRU currently does not beat the copy or constant-velocity position baselines. Remaining v1 work is to improve rollout stability, evaluate more held-out replays, and add event-specific error breakdowns.
 
+## Weighted-Loss Experiment
+
+A 5× position/velocity continuous-loss experiment was tested on GPU 2 for epochs 21–23. It produced validation loss 1.47–1.48, worse than the original epoch-14/19 validation loss near 0.84–0.85. The experiment was terminated and the weighted-loss code was reverted. The original equal-weight objective remains the stable baseline for future tuning.
+
 ## Reproducibility
 
 Use deterministic replay sampling and replay-name hashing for split assignment. Save checkpoints in `runs/`, retain configuration with each experiment, and never commit raw replay or training artifacts.
