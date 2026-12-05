@@ -1,0 +1,66 @@
+"""Replay-level dataset loading and train/validation/test splits."""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch.utils.data import Dataset
+
+
+def replay_split(replay_name: str) -> str:
+    """Assign a replay deterministically to one split; never split by frame."""
+    digest = hashlib.sha256(replay_name.encode("utf-8")).digest()[0] / 255.0
+    if digest < 0.80:
+        return "train"
+    if digest < 0.90:
+        return "val"
+    return "test"
+
+
+class SequenceDataset(Dataset):
+    """Return 120-frame windows of state, action, input, and next-frame targets."""
+
+    def __init__(self, files: list[Path], sequence_length: int = 120) -> None:
+        self.sequence_length = sequence_length
+        self.windows: list[tuple[Path, int]] = []
+        for path in files:
+            data = np.load(path, allow_pickle=False)
+            frame_count = data["state"].shape[0]
+            for start in range(0, frame_count - sequence_length):
+                self.windows.append((path, start))
+
+    def __len__(self) -> int:
+        return len(self.windows)
+
+    def __getitem__(self, index: int) -> dict[str, torch.Tensor]:
+        path, start = self.windows[index]
+        data = np.load(path, allow_pickle=False)
+        stop = start + self.sequence_length
+
+        state = data["state"][start:stop]
+        action = data["action"][start:stop]
+        controller = data["input"][start:stop]
+        next_state = data["state"][start + 1:stop + 1]
+        next_action = data["action"][start + 1:stop + 1]
+
+        return {
+            "state": torch.from_numpy(state),
+            "action": torch.from_numpy(action),
+            "input": torch.from_numpy(controller),
+            "next_state": torch.from_numpy(next_state),
+            "next_action": torch.from_numpy(next_action),
+        }
+
+
+def discover_split_files(processed_dir: str | Path, split: str) -> list[Path]:
+    paths = sorted(Path(processed_dir).glob("*.npz"))
+    selected = []
+    for path in paths:
+        with np.load(path, allow_pickle=False) as data:
+            replay_name = str(data["replay"].item())
+        if replay_split(replay_name) == split:
+            selected.append(path)
+    return selected

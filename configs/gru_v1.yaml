@@ -1,0 +1,10 @@
+experiment: melee_gru_v1
+seed: 7
+sequence_length: 120
+batch_size: 32
+learning_rate: 0.001
+epochs: 20
+hidden_size: 256
+gru_layers: 2
+action_classes: 400
+horizons: [1, 10, 60]

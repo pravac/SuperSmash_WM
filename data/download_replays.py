@@ -20,19 +20,18 @@ def main() -> None:
     manifest_path = args.output / "manifest.json"
 
     api = HfApi()
-    if manifest_path.exists():
-        manifest = json.loads(manifest_path.read_text())
-    else:
-        files = [
-            name
-            for name in api.list_repo_files(REPO_ID, repo_type="dataset")
-            if name.lower().endswith(".slp")
-        ]
-        files.sort()
-        # Fixed stride spreads the sample across character folders and IDs.
-        stride = max(1, len(files) // args.limit)
-        manifest = files[::stride][:args.limit]
-        manifest_path.write_text(json.dumps(manifest, indent=2))
+    files = [
+        name
+        for name in api.list_repo_files(REPO_ID, repo_type="dataset")
+        if name.lower().endswith(".slp")
+    ]
+    files.sort()
+
+    # Fixed stride spreads the sample across character folders and IDs.
+    stride = max(1, len(files) // args.limit)
+    start = args.seed % stride
+    manifest = files[start::stride][:args.limit]
+    manifest_path.write_text(json.dumps(manifest, indent=2))
 
     print(f"Downloading up to {args.limit} replays to {args.output}")
     downloaded = 0
