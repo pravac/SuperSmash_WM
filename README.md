@@ -60,17 +60,18 @@ tests/      small parser, dataset, baseline, and model tests
 
 ## Current Training Status
 
-A 100-batch GPU smoke run completed on GPU 2:
+Epoch 19 completed on GPU 2. The latest checkpoint reports:
 
-- Batch loss improved from 5.96 to 3.89.
-- Validation loss: 3.93.
-- 1-frame open-loop position error: 2.38 units.
-- 10-frame open-loop position error: 22.29 units.
-- 60-frame open-loop position error: 156.61 units.
-- Copy-last baseline 60-frame position error: 0.50 units.
-- Constant-velocity baseline 60-frame position error: 0.50 units.
+- Train loss: 0.645.
+- Validation loss: 0.846.
+- 1-frame open-loop position error: 0.871 units.
+- 10-frame open-loop position error: 12.201 units.
+- 60-frame open-loop position error: 73.441 units.
+- Copy-last baseline: 0.0, 0.109, and 0.500 units at 1, 10, and 60 frames.
+- Constant-velocity baseline: 0.0, 0.109, and 0.500 units at 1, 10, and 60 frames.
+- 1-frame action accuracy: 1.0; 10/60-frame action accuracy: 0.0 in the 20-replay sample.
 
-These are partial smoke results, not final 1,000-replay benchmark results. The GRU has not converged and must be compared after a full 1,000-replay training run.
+These are small-sample held-out smoke results, not final 1,000-replay benchmark results. The GRU currently does not beat the copy or constant-velocity position baselines. Remaining v1 work is to improve rollout stability, evaluate more held-out replays, and add event-specific error breakdowns.
 
 ## Reproducibility
 
