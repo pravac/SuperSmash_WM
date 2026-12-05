@@ -1,0 +1,8 @@
+huggingface_hub
+numpy
+pandas
+peppi-py
+py-slippi
+torch
+tqdm
+pytest
