@@ -32,6 +32,7 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--learning-rate", type=float, default=1e-3)
     parser.add_argument("--resume", type=Path)
+    parser.add_argument("--max-batches", type=int)
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -39,6 +40,11 @@ def main() -> None:
     val_files = discover_split_files(args.processed, "val")
     if not train_files:
         raise RuntimeError("No processed training replays found")
+
+    stats_path = args.runs / "stats.json"
+    stats = json.loads(stats_path.read_text())
+    mean = torch.tensor(stats["mean"], dtype=torch.float32)
+    std = torch.tensor(stats["std"], dtype=torch.float32)
 
     train_loader = DataLoader(SequenceDataset(train_files), batch_size=args.batch_size, shuffle=True)
     val_loader = DataLoader(SequenceDataset(val_files), batch_size=args.batch_size) if val_files else None
@@ -60,41 +66,52 @@ def main() -> None:
     for epoch in range(start_epoch, args.epochs):
         model.train()
         train_loss = 0.0
-        for batch in train_loader:
-            state = batch["state"].to(device)
+        for batch_index, batch in enumerate(train_loader, start=1):
+            state_raw = batch["state"].to(device)
             controller = batch["input"].to(device)
-            next_state = batch["next_state"].to(device)
+            next_state_raw = batch["next_state"].to(device)
             next_action = batch["next_action"].to(device)
 
+            state = (state_raw - mean.to(device)) / std.to(device)
+            next_state = (next_state_raw - mean.to(device)) / std.to(device)
             output = model(state, controller)
             target_delta = next_state - state
             continuous_loss = mse(output["state_delta"], target_delta)
             logits = output["action_logits"]
-            action_loss = ce(logits.reshape(-1, logits.shape[-1]), next_action.reshape(-1))
+            action_loss = ce(logits.reshape(-1, logits.shape[-1]), next_action.reshape(-1).long())
             loss = continuous_loss + action_loss
 
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
-            train_loss += float(loss)
+            train_loss += float(loss.detach())
+            if batch_index % 10 == 0:
+                print(json.dumps({"epoch": epoch, "batch": batch_index, "loss": float(loss.detach())}), flush=True)
+            if args.max_batches and batch_index >= args.max_batches:
+                break
 
-        metrics = {"epoch": epoch, "train_loss": train_loss / max(1, len(train_loader))}
+        metrics = {"epoch": epoch, "train_loss": train_loss / max(1, batch_index)}
 
         if val_loader:
             model.eval()
             val_loss = 0.0
+            val_batch_count = 0
             with torch.no_grad():
                 for batch in val_loader:
-                    state = batch["state"].to(device)
+                    val_batch_count += 1
+                    state_raw = batch["state"].to(device)
                     controller = batch["input"].to(device)
-                    next_state = batch["next_state"].to(device)
+                    next_state_raw = batch["next_state"].to(device)
                     next_action = batch["next_action"].to(device)
+
+                    state = (state_raw - mean.to(device)) / std.to(device)
+                    next_state = (next_state_raw - mean.to(device)) / std.to(device)
                     output = model(state, controller)
                     val_loss += float(mse(output["state_delta"], next_state - state) + ce(
                         output["action_logits"].reshape(-1, output["action_logits"].shape[-1]),
-                        next_action.reshape(-1),
+                        next_action.reshape(-1).long(),
                     ))
-            metrics["val_loss"] = val_loss / max(1, len(val_loader))
+            metrics["val_loss"] = val_loss / val_batch_count
 
         print(json.dumps(metrics))
         save_checkpoint(args.runs / "latest.pt", model, optimizer, epoch, metrics)

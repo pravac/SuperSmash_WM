@@ -13,7 +13,7 @@ class MeleeWorldModel(nn.Module):
         self,
         state_size: int = 12,
         input_size: int = 12,
-        action_classes: int = 400,
+        action_classes: int = 525,
         hidden_size: int = 256,
     ) -> None:
         super().__init__()

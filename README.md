@@ -56,6 +56,19 @@ tests/      small parser, dataset, baseline, and model tests
 - **Malformed replay direction values:** A replay may contain a direction value py-slippi rejects. Batch parsing catches the replay-level exception and continues, keeping one bad replay from stopping the dataset build.
 - **Old download manifests:** The original downloader retained stale sampled paths. It now rebuilds a deterministic manifest from the live Hugging Face file listing every run.
 - **Accidental large/local files:** `.gitignore` excludes replay data, virtual environments, credentials, cache, checkpoints, logs, and processed arrays.
+- **Slow training loader:** An overlapping 120-frame window dataset reopened compressed replay files for every sample and kept the process CPU-bound for over an hour. Replay arrays are now cached and 120-frame windows are strided so smoke runs complete in minutes.
+
+## Current Training Status
+
+A 100-batch GPU smoke run completed on GPU 2:
+
+- Batch loss improved from 5.96 to 3.89.
+- Validation loss: 3.93.
+- 1-frame open-loop position error: 2.38 units.
+- 10-frame open-loop position error: 22.29 units.
+- 60-frame open-loop position error: 156.61 units.
+
+These are partial smoke results, not final 1,000-replay benchmark results.
 
 ## Reproducibility
 
