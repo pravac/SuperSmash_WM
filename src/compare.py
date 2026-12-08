@@ -6,7 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
-from src.eval import uplift
+from src.eval import DISCRETE_FIELDS, FIELDS, uplift
 
 HORIZONS = ("1", "10", "60")
 
@@ -34,15 +34,44 @@ def compare(reference: dict, candidates: dict[str, dict]) -> str:
     return "\n".join(lines)
 
 
+def percent(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:+.0f}%"
+
+
+def compare_fields(candidates: dict[str, dict], horizon: str) -> str:
+    """Per-field MAE at one horizon for each run, with the best baseline as the first row."""
+    first = next(iter(candidates.values()))
+    lines = ["| Run | " + " | ".join(FIELDS) + " |", "|" + "---|" * (1 + len(FIELDS))]
+    best = {f: min(first[b]["field_mae"][horizon][f] for b in ("copy_last", "constant_velocity")) for f in FIELDS}
+    lines.append("| best baseline | " + " | ".join(f"{best[f]:.3g}" for f in FIELDS) + " |")
+    for name, summary in candidates.items():
+        mae = summary["model"]["field_mae"][horizon]
+        lines.append(f"| {name} | " + " | ".join(f"{mae[f]:.3g} ({percent(uplift(best[f], mae[f]))})" for f in FIELDS) + " |")
+    lines.append("")
+    lines.append("| Run | " + " | ".join(f"{f} acc" for f in DISCRETE_FIELDS) + " |")
+    lines.append("|" + "---|" * (1 + len(DISCRETE_FIELDS)))
+    copy_acc = first["copy_last"]["field_accuracy"][horizon]
+    lines.append("| copy_last | " + " | ".join(f"{copy_acc[f]:.3f}" for f in DISCRETE_FIELDS) + " |")
+    for name, summary in candidates.items():
+        acc = summary["model"]["field_accuracy"][horizon]
+        lines.append(f"| {name} | " + " | ".join(f"{acc[f]:.3f}" for f in DISCRETE_FIELDS) + " |")
+    return "\n".join(lines)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--reference", type=Path, required=True, help="eval.json of the reference model")
     parser.add_argument("evals", type=Path, nargs="+", help="eval.json files to compare (name = parent folder)")
+    parser.add_argument("--fields", action="store_true", help="Also print per-field error tables")
     args = parser.parse_args()
 
     reference = json.loads(args.reference.read_text())
     candidates = {f"{path.parent.name}/{path.stem}": json.loads(path.read_text()) for path in args.evals}
     print(compare(reference, candidates))
+    if args.fields:
+        for horizon in HORIZONS:
+            print(f"\n### Per-field error at {horizon} frame(s): MAE (uplift vs best baseline)\n")
+            print(compare_fields(candidates, horizon))
 
 
 if __name__ == "__main__":

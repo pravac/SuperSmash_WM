@@ -16,7 +16,8 @@ from src.model import MeleeWorldModel
 from src.normalize import compute_delta_std, compute_stats
 
 
-def save_checkpoint(path: Path, model, optimizer, epoch: int, metrics: dict, best_val: float) -> None:
+def save_checkpoint(path: Path, model, optimizer, epoch: int, metrics: dict, best_val: float,
+                    model_config: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save({
         "epoch": epoch,
@@ -24,7 +25,17 @@ def save_checkpoint(path: Path, model, optimizer, epoch: int, metrics: dict, bes
         "optimizer": optimizer.state_dict(),
         "metrics": metrics,
         "best_val": best_val,
+        "model_config": model_config,
     }, path)
+
+
+def model_inputs(batch, device) -> dict:
+    """Categorical inputs for the model; ignored unless it was built with embed=True."""
+    return {
+        "action": batch["action"].to(device),
+        "character": batch["character"].to(device),
+        "stage": batch["stage"].to(device),
+    }
 
 
 def main() -> None:
@@ -38,8 +49,13 @@ def main() -> None:
     parser.add_argument("--max-batches", type=int)
     parser.add_argument("--delta-norm", action="store_true",
                         help="Scale each state-delta target by its own std so every field weighs equally in the loss")
+    parser.add_argument("--core", choices=("gru", "transformer"), default="gru")
+    parser.add_argument("--embed", action="store_true",
+                        help="Give the model learned embeddings of action state, character, and stage")
+    parser.add_argument("--seed", type=int, default=7)
     args = parser.parse_args()
 
+    torch.manual_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     train_files = discover_split_files(args.processed, "train")
     val_files = discover_split_files(args.processed, "val")
@@ -64,7 +80,10 @@ def main() -> None:
     train_loader = DataLoader(SequenceDataset(train_files), batch_size=args.batch_size, shuffle=True)
     val_loader = DataLoader(SequenceDataset(val_files), batch_size=args.batch_size) if val_files else None
 
-    model = MeleeWorldModel().to(device)
+    model_config = {"core": args.core, "embed": args.embed}
+    model = MeleeWorldModel(**model_config).to(device)
+    print(json.dumps({"model_config": model_config,
+                      "parameters": sum(p.numel() for p in model.parameters())}), flush=True)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
     mse = nn.MSELoss()
     ce = nn.CrossEntropyLoss(ignore_index=-1)
@@ -90,7 +109,7 @@ def main() -> None:
 
             state = (state_raw - mean.to(device)) / std.to(device)
             next_state = (next_state_raw - mean.to(device)) / std.to(device)
-            output = model(state, controller)
+            output = model(state, controller, **model_inputs(batch, device))
             target_delta = (next_state - state) / delta_scale.to(device)
             continuous_loss = mse(output["state_delta"], target_delta)
             logits = output["action_logits"]
@@ -122,7 +141,7 @@ def main() -> None:
 
                     state = (state_raw - mean.to(device)) / std.to(device)
                     next_state = (next_state_raw - mean.to(device)) / std.to(device)
-                    output = model(state, controller)
+                    output = model(state, controller, **model_inputs(batch, device))
                     val_loss += float(mse(output["state_delta"], (next_state - state) / delta_scale.to(device)) + ce(
                         output["action_logits"].reshape(-1, output["action_logits"].shape[-1]),
                         next_action.reshape(-1).long(),
@@ -133,8 +152,8 @@ def main() -> None:
         current_val = metrics.get("val_loss", metrics["train_loss"])
         if current_val < best_val:
             best_val = current_val
-            save_checkpoint(args.runs / "best.pt", model, optimizer, epoch, metrics, best_val)
-        save_checkpoint(args.runs / "latest.pt", model, optimizer, epoch, metrics, best_val)
+            save_checkpoint(args.runs / "best.pt", model, optimizer, epoch, metrics, best_val, model_config)
+        save_checkpoint(args.runs / "latest.pt", model, optimizer, epoch, metrics, best_val, model_config)
         with (args.runs / "metrics.jsonl").open("a") as handle:
             handle.write(json.dumps(metrics) + "\n")
 

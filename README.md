@@ -122,6 +122,37 @@ Best baselines: constant-velocity at 1 and 10 frames (0.30, 9.22); copy-last at 
 - **Negative:** Its rollouts drift faster, making 10- and 60-frame error worse. No model beats the best baseline at any horizon yet.
 - **Next:** Predict a residual on top of constant-velocity so the model starts from the baseline, and train on multi-step open-loop rollouts so it learns to recover from its own errors.
 
+## Embeddings, Transformer Core, and Per-Field Reporting
+
+**Brief expansion — all state fields are reported:** Besides position and action state, `eval.json` now reports every predicted field at 1/10/60 frames for the model and both baselines. This covers each field's mean absolute error and its uplift versus the better baseline for that field, plus exact-match accuracy for whole-number fields (facing by sign; jumps left, stocks, airborne by rounding). This tracks everything the model must get right before it is played against CPUs or people. To print the tables:
+`python -m src.compare --reference runs/gru_v1_equal/eval_best.json --fields <eval.json>...`
+
+**Embeddings (`--embed`), as specified in the v1 brief:** The model now receives each player's action state and character, and the stage, as learned embeddings. Before this, action state was only a prediction target. In rollouts the model reads back its own predicted action state.
+
+**Transformer core (`--core transformer`):** A causal transformer (2 layers, 4 heads, width 256, up to 120 frames of context) is a standard reference architecture for the GRU. It has 1.16M parameters vs 1.00M for the embedded GRU. No open-source Melee next-frame world model was found to compare against directly; public Melee models (slippi-ai, MIMIC, Faynt) predict controller inputs, not game state.
+
+Four variants were trained side by side on GPUs 2–5 with the same settings (20 epochs, batch 32, lr 1e-3, seed 7).
+
+| Run | val loss | 1f pos | 10f pos | 60f pos | 1f vs ref | 10f vs ref | 60f vs ref | action acc 1/10/60 |
+|---|---|---|---|---|---|---|---|---|
+| Copy-last baseline | — | 1.13 | 10.86 | 41.48 | | | | 0.904 / 0.458 / 0.055 |
+| Constant-velocity baseline | — | 0.30 | 9.22 | 77.37 | | | | — |
+| GRU, no embeddings (ref) | 0.855 | 1.19 | 13.07 | 69.24 | +0.0% | +0.0% | +0.0% | 0.846 / 0.424 / 0.027 |
+| GRU + embeddings | 0.418 | 1.19 | 12.78 | 75.09 | -0.0% | +2.2% | -8.5% | 0.938 / 0.558 / 0.080 |
+| Transformer + embeddings | 0.403 | 1.28 | 13.89 | 96.08 | -8.0% | -6.3% | -38.8% | 0.934 / 0.526 / 0.081 |
+| GRU + embeddings + delta-norm | — | 0.62 | 12.59 | 109.60 | +47.5% | +3.7% | -58.3% | 0.937 / 0.549 / 0.070 |
+| Transformer + embeddings + delta-norm | — | 0.57 | 11.60 | 99.13 | +51.6% | +11.2% | -43.2% | 0.933 / 0.530 / 0.074 |
+
+Validation loss is not comparable across delta-norm and non-delta-norm runs.
+
+- **Improvement — first baseline beaten:** With embeddings, action-state accuracy beats copy-last at every horizon. The action frame counter beats the best baseline at every horizon (+9% to +27%). Facing, jumps left, and airborne accuracy beat copy-last at 10 frames (best: airborne 0.877 vs 0.833).
+- **Improvement — loss:** Embeddings halve validation loss (0.855 → 0.40–0.42).
+- **Improvement — best overall:** Transformer + embeddings + delta-norm has the best 1- and 10-frame position error and leads on most fields.
+- **Negative — continuous fields:** Position, velocity, percent, and hitstun still lose to the best baseline at every horizon. Even at 1 frame, x error is 0.30 vs 0.12 for constant-velocity.
+- **Negative — long rollouts:** By 60 frames most fields fall behind copy-last, and delta-norm and the transformer drift furthest in position.
+- **Negative — 49 empty replays:** 49 of 688 processed replays have zero valid frames, so training uses 639. Cause not yet investigated.
+- **Next:** Predict a residual on top of constant-velocity so 1-frame position starts at baseline quality, then train on multi-step open-loop rollouts to reduce drift.
+
 ## Reproducibility
 
 Use deterministic replay sampling and replay-name hashing for split assignment. Save checkpoints in `runs/`, retain configuration with each experiment, and never commit raw replay or training artifacts.
