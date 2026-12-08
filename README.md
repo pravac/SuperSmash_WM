@@ -315,6 +315,8 @@ Same data and stable recipe as the 14K runs above, but with 60-step rollouts (`-
 - **Negative — transformer:** With the same data and recipe, the causal transformer beats the baselines but trails the GRU badly in open loop. It is 50% worse at 10f and 69% worse at 60f, with 60-frame action accuracy 0.409 vs 0.587. Percent and stocks lose to the baseline at 60f. Its validation loss (1.51) is also higher than the GRU's.
 - **Improvement — transformer, 1 frame:** Its 1-frame error is 20% lower than the GRU's. As with hidden 512 and teacher-weight 10, gains at one step do not carry over to long rollouts. The GRU stays the main architecture; a 60-step transformer run is in progress to give the reference a fair shot.
 
+**Negative — 90-step rollouts (GRU, teacher-weight 3, 14K):** 1.89 / 6.16 / 19.28 on the original test (2.04 / 6.82 / 20.96 on 20K), worse than 60-step rollouts at every horizon. 1-frame action accuracy falls to 0.82 and stocks lose at 60f (−9%). In a 120-frame window, 90 rollout steps leave only 30 frames of real context, but evaluation burns in 60. Most of each window is spent predicting from the model's own drifting state, at the cost of short-range precision. Longer horizons would need longer windows, not just more rollout steps.
+
 **Transformer with 60-step rollouts (14K replays; original test, 20K test in parentheses):**
 
 | Run | 1f | 10f | 60f | action acc 60f | fields beating best baseline at 60f |
