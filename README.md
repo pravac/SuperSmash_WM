@@ -292,6 +292,19 @@ Same data and stable recipe as the 14K runs above, but with 60-step rollouts (`-
 - **Improvement — first model to match constant-velocity at 1 frame:** roll30 + mask with `--teacher-weight 10` and 16 epochs reaches 1-frame error 0.30 (0.46 on the 20K test), tying the best baseline. It is also the first model to beat the best baseline on all 12 fields at 60 frames; stocks turns positive (+9%). Validation loss was still falling at epoch 16.
 - **Negative — 16 epochs:** That model's 10- and 60-frame error (4.80 / 23.27) is 2–7% worse than the 8-epoch roll30 model without the extra weight, and 60-frame action accuracy drops to 0.552. The extra epochs went to one-step accuracy, not rollouts.
 
+**One-step weight sweep and seed noise (roll60 + mask, 14K, original test; 20K test in parentheses):**
+
+| Run | 1f | 10f | 60f | action acc 60f | fields beating best baseline at 60f |
+|---|---|---|---|---|---|
+| teacher-weight 1, seed 7 | 0.95 (1.11) | 3.51 (4.10) | 17.36 (19.52) | 0.663 | 11 of 12 |
+| teacher-weight 1, seed 8 | 0.95 (1.10) | 3.62 (4.19) | 17.50 (19.40) | 0.672 | 11 of 12 |
+| **teacher-weight 3** | **0.62 (0.78)** | **3.63 (4.20)** | **17.89 (20.09)** | **0.641** | **12 of 12** |
+| teacher-weight 10 | 0.50 (0.66) | 3.96 (4.53) | 18.98 (20.91) | 0.628 | 11 of 12 |
+
+- **Seed noise:** Two identical runs with different seeds differ by 0–3% in position error and 1% in action accuracy. Gaps under about 3% between runs are within noise.
+- **Improvement — teacher-weight 3:** This is the best balance found. It cuts 1-frame error by 35% (0.95 → 0.62), costing only 2–3% at 10/60f (within seed noise). Every field beats the best baseline at 60f; stocks goes from −3% to +11%. It is the recommended setting for playing against the model, and is being trained on the full dataset.
+- **Negative — teacher-weight 10:** The extra 1-frame gain (0.62 → 0.50) costs 9–13% at 10/60f, well beyond noise.
+
 **Transformer reference on 14K replays (stable recipe, roll30 + mask, 8 epochs):**
 
 | Run (original test; 20K test in parentheses) | 1f | 10f | 60f | vs best baseline 10/60 | action acc 10f / 60f |
