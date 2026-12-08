@@ -62,6 +62,7 @@ class SequenceDataset(Dataset):
         controller = data["input"][start:stop]
         next_state = data["state"][start + 1:stop + 1]
         next_action = data["action"][start + 1:stop + 1]
+        next_controller = data["input"][start + 1:stop + 1]
 
         return {
             "state": torch.from_numpy(state),
@@ -69,6 +70,7 @@ class SequenceDataset(Dataset):
             "input": torch.from_numpy(controller),
             "next_state": torch.from_numpy(next_state),
             "next_action": torch.from_numpy(next_action),
+            "next_input": torch.from_numpy(next_controller),
             "character": torch.from_numpy(data["character"].astype(np.int64)),
             "stage": torch.from_numpy(data["stage"].astype(np.int64)),
         }
