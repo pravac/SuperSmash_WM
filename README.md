@@ -215,6 +215,30 @@ Position error at 10 frames by event (uplift vs best baseline):
 
 The Hugging Face dataset has 221,943 replays, not the ~95K the brief estimated. Downloads (`--workers`, written straight to their final path) and parsing (`--workers`, process pool) now run in parallel. The parser records filtered replays in `_filtered.txt` so reruns skip them. Splits are computed from filenames and replays load in parallel threads, so a 20K-replay set loads quickly. The 20K-replay set is parsed into `data/processed/replays_20k/` and kept separate from the original set.
 
+## Stable Rollout Training
+
+**Negative — divergence:** Two runs on the earlier recipe diverged. A hidden-512 GRU with 30-step masked rollouts went from validation loss 10 to 815 by epoch 4 (`runs/gru512_kin_roll30_mask_diverged/`). A 60-step masked rollout swung between 97 and 894 (`runs/gru_kin_roll60_mask_diverged/`). In rollout training the model reads its own predictions, so one bad step pushes the state out of distribution. Squared error then rewards ever-larger corrections; gradient clipping bounds the step size but not this feedback loop.
+
+**Stable recipe:**
+- `--rollout-huber`: Huber loss on rollout steps (squared under 1, linear above).
+- `--state-clamp 20`: the fed-back normalized state is clamped to ±20 std.
+- `--lr-schedule cosine`: 2% linear warmup, then cosine decay to 5% of peak.
+- Batches with a non-finite loss are skipped and counted (`skipped_batches`).
+
+No batch has been skipped so far.
+
+| Run (688 replays, mask, 20 epochs) | 1f | 10f | 60f | vs best baseline 10/60 | action acc 10f / 60f | fields beating best baseline at 60f |
+|---|---|---|---|---|---|---|
+| Best baseline | 0.30 | 9.22 | 41.48 | | 0.458 / 0.055 | |
+| roll30 (previous recipe) | 1.49 | 6.12 | 28.62 | +34% / +31% | 0.660 / 0.355 | 9 of 12 |
+| roll30, stable | **0.78** | **5.42** | 27.16 | **+41%** / +35% | **0.734** / 0.408 | 9 of 12 |
+| **roll60, stable** | 0.90 | 5.48 | **24.31** | +41% / **+41%** | 0.733 / **0.524** | **10 of 12** |
+
+- **Improvement — stable recipe:** On the same data, it is better on every headline metric: 1-frame error −48%, 10f −11%, 60f −5%, 60f action accuracy +15%. It also makes 60-step rollout training possible.
+- **Improvement — 60-step rollouts (`runs/gru_kin_roll60_mask_stable/`):** This is the best small-set model. Position error is +41% vs the best baseline at both 10 and 60 frames (+65% vs the reference GRU at 60f). 60-frame action accuracy is 0.524, 9.5× copy-last. At 60 frames it beats the best baseline on 10 of 12 fields: x +43%, y +38%, horizontal velocity +48%, vertical velocity +40%, shield +52%, facing +22%, jumps left +47%, hitstun +32%, action frame +39%, airborne +49%. By event at 60f: hits +34%, landings +43%, ledge grabs +44%, quiet windows +49%.
+- **Negative:** 1-frame position error still loses to constant-velocity (0.78–0.90 vs 0.30). Percent and stocks still lose at 60f (−6% each). Validation loss flattens from about epoch 14 on 688 replays, the first sign of overfitting.
+- **Negative — Kirby action states:** On the 14K-replay set, both first runs crashed with a CUDA device-side assert. Kirby's copy abilities use action-state IDs up to 536, beyond the 525-class vocabulary; 7 of 14,100 replays contain them. The vocabulary is now part of `model_config` (`--action-classes`, default 1024; old checkpoints keep 525). Training checks the range at startup and exits with a clear message.
+
 ## Reproducibility
 
 Use deterministic replay sampling and replay-name hashing for split assignment. Save checkpoints in `runs/`, retain configuration with each experiment, and never commit raw replay or training artifacts.
