@@ -292,6 +292,16 @@ Same data and stable recipe as the 14K runs above, but with 60-step rollouts (`-
 - **Improvement — first model to match constant-velocity at 1 frame:** roll30 + mask with `--teacher-weight 10` and 16 epochs reaches 1-frame error 0.30 (0.46 on the 20K test), tying the best baseline. It is also the first model to beat the best baseline on all 12 fields at 60 frames; stocks turns positive (+9%). Validation loss was still falling at epoch 16.
 - **Negative — 16 epochs:** That model's 10- and 60-frame error (4.80 / 23.27) is 2–7% worse than the 8-epoch roll30 model without the extra weight, and 60-frame action accuracy drops to 0.552. The extra epochs went to one-step accuracy, not rollouts.
 
+**Transformer reference on 14K replays (stable recipe, roll30 + mask, 8 epochs):**
+
+| Run (original test; 20K test in parentheses) | 1f | 10f | 60f | vs best baseline 10/60 | action acc 10f / 60f |
+|---|---|---|---|---|---|
+| GRU roll30 + mask | 0.44 (0.60) | 4.72 (5.37) | 21.72 (24.83) | +49% / +48% | 0.837 / 0.587 |
+| Transformer roll30 + mask | **0.35 (0.50)** | 7.09 (7.29) | 36.66 (37.23) | +23% / +12% | 0.639 / 0.409 |
+
+- **Negative — transformer:** With the same data and recipe, the causal transformer beats the baselines but trails the GRU badly in open loop. It is 50% worse at 10f and 69% worse at 60f, with 60-frame action accuracy 0.409 vs 0.587. Percent and stocks lose to the baseline at 60f. Its validation loss (1.51) is also higher than the GRU's.
+- **Improvement — transformer, 1 frame:** Its 1-frame error is 20% lower than the GRU's. As with hidden 512 and teacher-weight 10, gains at one step do not carry over to long rollouts. The GRU stays the main architecture; a 60-step transformer run is in progress to give the reference a fair shot.
+
 **Full dataset:** All 221,941 files in the public dataset are downloaded and parsed. The source stores most games several times (only about 94K distinct replay names), and Slippi <2.0 replays are filtered out, leaving **68,074 unique eligible replays** (54,224 train / 6,805 val / 7,045 test), 4.8× the 14K set. About 1,000 distinct files share a name with another file and are dropped as collisions. The 60-step recipe is training on it (6 epochs).
 
 ## Reproducibility
