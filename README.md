@@ -261,6 +261,23 @@ On the larger 1,477-replay test set (29,540 rollouts), the masked 14K model scor
 - **Improvement — one-step weight (`--teacher-weight 10`, 688 replays, 60-step):** 1-frame error falls 41% (0.90 → 0.53) while 10- and 60-frame error barely move (5.81 and 24.47).
 - **Negative:** 1-frame position still loses to constant-velocity (0.44 vs 0.30), mostly on y. Stocks still lose at 60f (−9%).
 
+## 60-Step Rollouts on 14K Replays
+
+Same data and stable recipe as the 14K runs above, but with 60-step rollouts (`--rollout-steps 60`), so training covers the full evaluation horizon. 8 epochs, about 30 min per epoch.
+
+| Run | test set | 1f | 10f | 60f | vs best baseline 10/60 | action acc 10f / 60f |
+|---|---|---|---|---|---|---|
+| roll30 + mask, 14K | original 78 | 0.44 | 4.72 | 21.72 | +49% / +48% | 0.837 / 0.587 |
+| **roll60 + mask, 14K** | original 78 | 0.95 | **3.51** | **17.36** | **+62% / +58%** | **0.854 / 0.663** |
+| roll30 + mask, 14K | 20K (1,477) | 0.60 | 5.37 | 24.83 | +47% / +40% | |
+| **roll60 + mask, 14K** | 20K (1,477) | 1.11 | **4.10** | **19.52** | **+60% / +53%** | **0.853 / 0.658** |
+
+- **Improvement — long horizon:** This is the new best model at 10 and 60 frames. 60-frame position error is 17.36 (−20% vs roll30), and 60-frame action accuracy is 0.663, 12× copy-last.
+- **Improvement — fields (original test, 60f, vs best baseline):** x +59%, y +56%, horizontal velocity +57%, vertical velocity +51%, percent +13%, shield +69%, facing +59%, jumps left +66%, hitstun +46%, action frame +57%, airborne +66%. The 20K test set gives the same picture to within a few points.
+- **Improvement — events (20K test, 60f):** hits +54%, landings +56%, ledge grabs +54%, quiet windows +51%. It also leads at 10f in every event type.
+- **Negative — 1 frame:** 1-frame error doubles (0.44 → 0.95), and it is now 3× worse than constant velocity. Longer rollouts trade one-step accuracy for stability. `--teacher-weight 10` previously recovered one-step error at no long-horizon cost; the 14K run with it is in progress.
+- **Negative:** Stocks still lose at 60f (−3%), and respawns stay near baseline (+4–8%) because the mask excludes them from the rollout loss.
+
 ## Reproducibility
 
 Use deterministic replay sampling and replay-name hashing for split assignment. Save checkpoints in `runs/`, retain configuration with each experiment, and never commit raw replay or training artifacts.
