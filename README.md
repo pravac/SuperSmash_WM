@@ -317,6 +317,14 @@ Same data and stable recipe as the 14K runs above, but with 60-step rollouts (`-
 
 **Full dataset:** All 221,941 files in the public dataset are downloaded and parsed. The source stores most games several times (only about 94K distinct replay names), and Slippi <2.0 replays are filtered out, leaving **68,074 unique eligible replays** (54,224 train / 6,805 val / 7,045 test), 4.8× the 14K set. About 1,000 distinct files share a name with another file and are dropped as collisions. The 60-step recipe is training on it (6 epochs).
 
+## Input Timing (`--input-next`)
+
+**Bug found:** Each parsed frame t holds the controller input read during frame t and the state after frame t, so input t is already reflected in state t. The world model predicts state t+1 from state t and input t, so it never sees input t+1, the input that actually produces the frame it predicts. Melee applies an input within the frame it is read: 63% of A presses change the action state that same frame, and only 4% one frame later. In effect the model has a one-frame input lag.
+
+**Fix:** `--input-next` feeds input t+1 alongside state t. It is stored in the checkpoint's `target_config`, and `src.eval` aligns the same way. The default is unchanged, so earlier checkpoints evaluate as before.
+
+**Quick check:** In a short teacher-forced A/B test (688 replays, 600 batches), validation loss improves 3% and 1-frame action accuracy rises from 0.901 to 0.905. That is smaller than expected, because most action-state changes come from the game itself (animations ending, landing) rather than new presses. The fix is still required for RL and live play, where the agent's input must drive the very next frame. A full roll60, teacher-weight 3 run with the fix is training on 14K replays.
+
 ## Toward RL: Player Policy
 
 **Goal:** practice model-based reinforcement learning. From one player's point of view, the opponent is part of the environment. The world model plus a model of the opponent's behavior is a simulator of that player's world, and an agent can learn by imagining games inside it (Dreamer-style). Plan:
