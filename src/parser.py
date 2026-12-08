@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Iterable
 
@@ -30,6 +32,10 @@ def parse_replay(path: str | Path) -> dict[str, np.ndarray] | None:
     """Parse an eligible 1v1 replay. Return None when filtered out."""
     path = Path(path)
     game = slippi.Game(path)
+
+    # Slippi replays before 2.0 lack jumps, hitstun, and airborne, which every frame needs.
+    if game.start.slippi is None or game.start.slippi.version.major < 2:
+        return None
 
     stage = enum_value(game.start.stage)
     if game.start.is_teams or stage not in LEGAL_STAGES:
@@ -110,6 +116,8 @@ def parse_replay(path: str | Path) -> dict[str, np.ndarray] | None:
     state = state[valid]
     action = action[valid]
     controller = controller[valid]
+    if state.shape[0] == 0:
+        return None
 
     return {
         "character": characters,
@@ -132,38 +140,55 @@ def save_replay(path: str | Path, output: str | Path) -> bool:
     return True
 
 
+def parse_one(job: tuple[Path, Path]) -> str:
+    """Parse one replay for a worker process. Returns 'eligible', 'filtered', or 'skipped'."""
+    replay, marker = job
+    try:
+        return "eligible" if save_replay(replay, marker) else "filtered"
+    except Exception as exc:  # A malformed replay must not stop the batch.
+        print(f"SKIPPED malformed replay {replay}: {type(exc).__name__}: {exc}", flush=True)
+        return "skipped"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("input", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--workers", type=int, default=1, help="Parallel parser processes")
     args = parser.parse_args()
 
-    if args.input.is_dir():
-        files: Iterable[Path] = (
-            replay
-            for replay in args.input.rglob("*.slp")
-            if not any(part.startswith(".") for part in replay.relative_to(args.input).parts)
-        )
-        output_dir = args.output or Path("data/processed/replays")
-        total = 0
-        for replay in files:
-            marker = output_dir / replay.name.replace(".slp", ".npz")
-            if marker.exists():
-                total += 1
-                continue
-            try:
-                eligible = save_replay(replay, marker)
-            except Exception as exc:
-                print(f"SKIPPED malformed replay {replay}: {type(exc).__name__}: {exc}")
-                eligible = False
-            if eligible:
-                total += 1
-            if total and total % 100 == 0:
-                print(f"Parsed {total} replays")
-        print(f"Parsed {total} eligible replay(s)")
-    else:
+    if not args.input.is_dir():
         output = args.output or Path("data/processed") / (args.input.stem + ".npz")
         print("Eligible:", save_replay(args.input, output))
+        return
+
+    output_dir = args.output or Path("data/processed/replays")
+    done_list = output_dir / "_filtered.txt"  # replays already parsed and filtered out
+    filtered_before = set(done_list.read_text().splitlines()) if done_list.exists() else set()
+    replays: Iterable[Path] = sorted(
+        replay
+        for replay in args.input.rglob("*.slp")
+        if not any(part.startswith(".") for part in replay.relative_to(args.input).parts)
+    )
+    jobs, existing = [], 0
+    for replay in replays:
+        marker = output_dir / replay.name.replace(".slp", ".npz")
+        if marker.exists():
+            existing += 1
+        elif replay.name not in filtered_before:
+            jobs.append((replay, marker))
+    print(f"{existing} already parsed, {len(filtered_before)} already filtered, {len(jobs)} to parse", flush=True)
+
+    counts = {"eligible": 0, "filtered": 0, "skipped": 0}
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with ProcessPoolExecutor(max_workers=args.workers) as pool, done_list.open("a") as filtered_log:
+        for index, ((replay, _), result) in enumerate(zip(jobs, pool.map(parse_one, jobs, chunksize=8)), start=1):
+            counts[result] += 1
+            if result != "eligible":
+                filtered_log.write(replay.name + "\n")
+            if index % 500 == 0:
+                print(json.dumps({"parsed": index, "of": len(jobs), **counts}), flush=True)
+    print(json.dumps({"done": len(jobs), **counts, "eligible_total": existing + counts["eligible"]}))
 
 
 if __name__ == "__main__":

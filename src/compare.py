@@ -58,11 +58,30 @@ def compare_fields(candidates: dict[str, dict], horizon: str) -> str:
     return "\n".join(lines)
 
 
+def compare_events(candidates: dict[str, dict], horizon: str) -> str:
+    """Position error by event type at one horizon: model (uplift vs best baseline), plus baselines."""
+    first = next(iter(candidates.values()))
+    events = list(first["events"])
+    lines = ["| Run | " + " | ".join(f"{e} (n={first['events'][e][horizon]['rollouts']})" for e in events) + " |",
+             "|" + "---|" * (1 + len(events))]
+    for baseline in ("copy_last", "constant_velocity"):
+        cells = [first["events"][e][horizon][baseline] for e in events]
+        lines.append(f"| {baseline} | " + " | ".join("n/a" if c is None else f"{c:.2f}" for c in cells) + " |")
+    for name, summary in candidates.items():
+        cells = []
+        for e in events:
+            row = summary["events"][e][horizon]
+            cells.append("n/a" if row["model"] is None else f"{row['model']:.2f} ({percent(row['uplift_vs_best_baseline'])})")
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--reference", type=Path, required=True, help="eval.json of the reference model")
     parser.add_argument("evals", type=Path, nargs="+", help="eval.json files to compare (name = parent folder)")
     parser.add_argument("--fields", action="store_true", help="Also print per-field error tables")
+    parser.add_argument("--events", action="store_true", help="Also print position error by event type")
     args = parser.parse_args()
 
     reference = json.loads(args.reference.read_text())
@@ -72,6 +91,10 @@ def main() -> None:
         for horizon in HORIZONS:
             print(f"\n### Per-field error at {horizon} frame(s): MAE (uplift vs best baseline)\n")
             print(compare_fields(candidates, horizon))
+    if args.events:
+        for horizon in HORIZONS:
+            print(f"\n### Position error by event within the first {horizon} frame(s): model (uplift vs best baseline)\n")
+            print(compare_events(candidates, horizon))
 
 
 if __name__ == "__main__":

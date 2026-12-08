@@ -73,3 +73,26 @@ def test_uplift_is_none_when_reference_error_is_zero():
 
     assert uplift(0.0, 1.0) is None
     assert percent(None) == "n/a"
+
+
+def test_frame_and_window_events():
+    from src.eval import CLIFF_CATCH, FIELDS, frame_events, window_events
+
+    frames = 10
+    state = np.zeros((frames, 2, 12), dtype=np.float32)
+    action = np.zeros((frames, 2), dtype=np.int32)
+    state[4:, 0, FIELDS.index("percent")] = 12.0       # hit at frame 4
+    state[:6, 1, FIELDS.index("airborne")] = 1.0      # landing at frame 6
+    action[8:, 1] = CLIFF_CATCH                         # ledge grab at frame 8
+
+    events = frame_events(state, action)
+    assert np.flatnonzero(events["hit"]).tolist() == [4]
+    assert np.flatnonzero(events["landing"]).tolist() == [6]
+    assert np.flatnonzero(events["ledge_grab"]).tolist() == [8]
+    assert not events["respawn"].any()
+
+    windows = window_events(events, np.asarray([0, 4, 6]), horizon=2)
+    assert windows["hit"].tolist() == [False, False, False]  # frame 4 is the start, not inside 5..6
+    assert windows["landing"].tolist() == [False, True, False]
+    assert windows["ledge_grab"].tolist() == [False, False, True]
+    assert windows["none"].tolist() == [True, False, False]
