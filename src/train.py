@@ -36,17 +36,40 @@ def save_checkpoint(path: Path, model, optimizer, epoch: int, metrics: dict, bes
     }, path)
 
 
+def smooth_frames(state_raw: torch.Tensor, next_state_raw: torch.Tensor, max_speed: float | None) -> torch.Tensor:
+    """[batch, frames] mask: True where no player moves more than max_speed units in a frame.
+
+    Respawns teleport a character 200-300 units in one frame (normal movement stays under ~12).
+    Those frames cannot be predicted from the state and would dominate the squared error.
+    """
+    if max_speed is None:
+        return torch.ones(state_raw.shape[:2], dtype=torch.bool, device=state_raw.device)
+    speed = torch.linalg.vector_norm(state_raw[..., 2:4], dim=-1)
+    next_speed = torch.linalg.vector_norm(next_state_raw[..., 2:4], dim=-1)
+    return ((speed <= max_speed) & (next_speed <= max_speed)).all(dim=-1)
+
+
+def masked_mse(predicted: torch.Tensor, target: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    """Mean squared error over frames where mask [batch, frames] is True."""
+    squared = (predicted - target).pow(2).mean(dim=(-2, -1))  # [batch, frames]
+    weight = mask.float()
+    return (squared * weight).sum() / weight.sum().clamp(min=1.0)
+
+
 def sequence_loss(model, batch, device, mean, std, delta_scale, kinematic: bool, rollout_steps: int,
-                  rollout_weight: float) -> torch.Tensor:
+                  rollout_weight: float, max_speed: float | None = None) -> torch.Tensor:
     """Teacher-forced loss on the window, plus open-loop rollout loss on its last `rollout_steps` frames.
 
     With rollout_steps=0 this is exactly the original objective: MSE on (scaled) state changes plus
-    cross entropy on the next action state.
+    cross entropy on the next action state. With max_speed set, teleport frames are left out of the
+    state loss; in the rollout, every step after a teleport is left out too.
     """
-    mse = nn.MSELoss()
     ce = nn.CrossEntropyLoss(ignore_index=-1)
-    state = (batch["state"].to(device) - mean) / std
-    next_state = (batch["next_state"].to(device) - mean) / std
+    state_raw = batch["state"].to(device)
+    next_state_raw = batch["next_state"].to(device)
+    smooth = smooth_frames(state_raw, next_state_raw, max_speed)
+    state = (state_raw - mean) / std
+    next_state = (next_state_raw - mean) / std
     controller = batch["input"].to(device)
     action = batch["action"].to(device)
     next_action = batch["next_action"].to(device).long()
@@ -58,7 +81,8 @@ def sequence_loss(model, batch, device, mean, std, delta_scale, kinematic: bool,
     context = state.shape[1] - rollout_steps
     output = model(state[:, :context], controller[:, :context], action=action[:, :context], **ids)
     predicted = step_state(state[:, :context], output["state_delta"], mean, std, delta_scale, kinematic)
-    loss = mse((predicted - state[:, :context]) / delta_scale, (next_state[:, :context] - state[:, :context]) / delta_scale)
+    loss = masked_mse((predicted - state[:, :context]) / delta_scale,
+                      (next_state[:, :context] - state[:, :context]) / delta_scale, smooth[:, :context])
     loss = loss + action_loss(output["action_logits"], next_action[:, :context])
     if rollout_steps == 0:
         return loss
@@ -67,13 +91,15 @@ def sequence_loss(model, batch, device, mean, std, delta_scale, kinematic: bool,
     current = state[:, context:context + 1]
     current_action = action[:, context:context + 1]
     rollout_loss = 0.0
+    still_smooth = torch.cumprod(smooth[:, context:].float(), dim=1).bool()  # False from first teleport on
     for step in range(rollout_steps):
         frame = context + step
         output = model(current, controller[:, frame:frame + 1], hidden, action=current_action, **ids)
         hidden = output["hidden"]
         current = step_state(current, output["state_delta"], mean, std, delta_scale, kinematic)
         target = next_state[:, frame:frame + 1]
-        rollout_loss = rollout_loss + mse(current / delta_scale, target / delta_scale)
+        rollout_loss = rollout_loss + masked_mse(current / delta_scale, target / delta_scale,
+                                                 still_smooth[:, step:step + 1])
         rollout_loss = rollout_loss + action_loss(output["action_logits"], next_action[:, frame:frame + 1])
         current_action = output["action_logits"].argmax(dim=-1)
     return loss + rollout_weight * rollout_loss / rollout_steps
@@ -91,6 +117,7 @@ def main() -> None:
     parser.add_argument("--delta-norm", action="store_true",
                         help="Scale each state-delta target by its own std so every field weighs equally in the loss")
     parser.add_argument("--core", choices=("gru", "transformer"), default="gru")
+    parser.add_argument("--hidden-size", type=int, default=256)
     parser.add_argument("--embed", action="store_true",
                         help="Give the model learned embeddings of action state, character, and stage")
     parser.add_argument("--seed", type=int, default=7)
@@ -100,6 +127,8 @@ def main() -> None:
                         help="Predict the last K frames of each window open-loop and penalize accumulated error")
     parser.add_argument("--rollout-weight", type=float, default=1.0)
     parser.add_argument("--grad-clip", type=float, help="Clip gradient norm to this value")
+    parser.add_argument("--max-speed", type=float,
+                        help="Leave frames where a player moves farther than this (respawn teleports) out of the state loss")
     args = parser.parse_args()
 
     torch.manual_seed(args.seed)
@@ -128,13 +157,14 @@ def main() -> None:
     train_loader = DataLoader(SequenceDataset(train_files), batch_size=args.batch_size, shuffle=True)
     val_loader = DataLoader(SequenceDataset(val_files), batch_size=args.batch_size) if val_files else None
 
-    model_config = {"core": args.core, "embed": args.embed}
+    model_config = {"core": args.core, "embed": args.embed, "hidden_size": args.hidden_size}
     target_config = {"delta_norm": args.delta_norm, "kinematic": args.kinematic}
     model = MeleeWorldModel(**model_config).to(device)
     print(json.dumps({"model_config": model_config, "target_config": target_config,
                       "parameters": sum(p.numel() for p in model.parameters())}), flush=True)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
-    loss_args = (device, mean, std, delta_scale, args.kinematic, args.rollout_steps, args.rollout_weight)
+    loss_args = (device, mean, std, delta_scale, args.kinematic, args.rollout_steps, args.rollout_weight,
+                 args.max_speed)
 
     start_epoch = 0
     best_val = float("inf")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -20,22 +21,28 @@ def replay_split(replay_name: str) -> str:
     return "test"
 
 
+def load_replay(path: Path) -> dict[str, np.ndarray]:
+    with np.load(path, allow_pickle=False) as data:
+        return {
+            "state": data["state"],
+            "action": data["action"],
+            "input": data["input"],
+            "character": data["character"] if "character" in data else np.zeros(2, np.int16),
+            "stage": data["stage"] if "stage" in data else np.zeros(1, np.int16),
+        }
+
+
 class SequenceDataset(Dataset):
     """Return 120-frame windows of state, action, input, and next-frame targets."""
 
-    def __init__(self, files: list[Path], sequence_length: int = 120, window_stride: int = 120) -> None:
+    def __init__(self, files: list[Path], sequence_length: int = 120, window_stride: int = 120,
+                 load_workers: int = 32) -> None:
         self.sequence_length = sequence_length
         self.cache: dict[Path, dict[str, np.ndarray]] = {}
         self.windows: list[tuple[Path, int]] = []
-        for path in files:
-            with np.load(path, allow_pickle=False) as data:
-                replay_data = {
-                    "state": data["state"],
-                    "action": data["action"],
-                    "input": data["input"],
-                    "character": data["character"] if "character" in data else np.zeros(2, np.int16),
-                    "stage": data["stage"] if "stage" in data else np.zeros(1, np.int16),
-                }
+        with ThreadPoolExecutor(max_workers=load_workers) as pool:
+            loaded = list(pool.map(load_replay, files))
+        for path, replay_data in zip(files, loaded):
             frame_count = replay_data["state"].shape[0]
             self.cache[path] = replay_data
             usable_frames = frame_count - 1
@@ -68,11 +75,7 @@ class SequenceDataset(Dataset):
 
 
 def discover_split_files(processed_dir: str | Path, split: str) -> list[Path]:
+    """Processed replays in one split. The parser names each file after its replay
+    (`<name>.slp` -> `<name>.npz`), so the split is computed from the filename without opening it."""
     paths = sorted(Path(processed_dir).glob("*.npz"))
-    selected = []
-    for path in paths:
-        with np.load(path, allow_pickle=False) as data:
-            replay_name = str(data["replay"].item())
-        if replay_split(replay_name) == split:
-            selected.append(path)
-    return selected
+    return [path for path in paths if replay_split(path.stem + ".slp") == split]

@@ -1,6 +1,7 @@
 """Download a deterministic sample of Slippi replays from Hugging Face."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 
@@ -14,6 +15,7 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=1000)
     parser.add_argument("--output", type=Path, default=Path("data/raw"))
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--workers", type=int, default=16, help="Parallel downloads")
     args = parser.parse_args()
 
     args.output.mkdir(parents=True, exist_ok=True)
@@ -33,33 +35,32 @@ def main() -> None:
     manifest = files[start::stride][:args.limit]
     manifest_path.write_text(json.dumps(manifest, indent=2))
 
-    print(f"Downloading up to {args.limit} replays to {args.output}")
-    downloaded = 0
-    for index, repo_path in enumerate(manifest, start=1):
+    print(f"Downloading up to {len(manifest)} replays to {args.output} with {args.workers} workers", flush=True)
+
+    def fetch(repo_path: str) -> bool:
         destination = args.output / repo_path
-        destination.parent.mkdir(parents=True, exist_ok=True)
         marker = destination.with_suffix(destination.suffix + ".complete")
         if marker.exists():
-            downloaded += 1
-            continue
-
+            return True
         try:
-            cached = hf_hub_download(
+            hf_hub_download(
                 repo_id=REPO_ID,
                 repo_type="dataset",
                 filename=repo_path,
-                cache_dir=args.output / ".cache",
-                resume_download=True,
+                local_dir=args.output,  # written straight to its final path; no second cached copy
             )
-            destination.write_bytes(Path(cached).read_bytes())
             marker.touch()
+            return True
         except Exception as exc:
-            print(f"[{index}/{len(manifest)}] FAILED {repo_path}: {exc}")
-            continue
+            print(f"FAILED {repo_path}: {exc}", flush=True)
+            return False
 
-        downloaded += 1
-        if index % 10 == 0:
-            print(f"[{index}/{len(manifest)}] downloaded={downloaded}")
+    downloaded = 0
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        for index, ok in enumerate(pool.map(fetch, manifest), start=1):
+            downloaded += ok
+            if index % 500 == 0:
+                print(f"[{index}/{len(manifest)}] downloaded={downloaded}", flush=True)
 
     print(f"Done. Complete replays: {downloaded}/{len(manifest)}")
 

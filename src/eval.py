@@ -29,6 +29,40 @@ FIELDS = ("x", "y", "velocity_x", "velocity_y", "percent", "shield", "facing",
 DISCRETE_FIELDS = ("facing", "jumps_left", "stocks", "airborne")
 
 
+CLIFF_CATCH = 252  # action state id for grabbing the ledge
+TELEPORT_SPEED = 20.0  # units per frame; normal movement stays under ~12, respawns jump 200+
+EVENTS = ("hit", "landing", "ledge_grab", "respawn")
+
+
+def frame_events(state: np.ndarray, action: np.ndarray) -> dict[str, np.ndarray]:
+    """Per-frame flags [frames]: did an event happen to either player between frame t-1 and t?"""
+    previous_state = np.concatenate([state[:1], state[:-1]])
+    previous_action = np.concatenate([action[:1], action[:-1]])
+    percent, airborne = FIELDS.index("percent"), FIELDS.index("airborne")
+    flags = {
+        "hit": state[..., percent] > previous_state[..., percent],
+        "landing": (previous_state[..., airborne] == 1) & (state[..., airborne] == 0),
+        "ledge_grab": (action == CLIFF_CATCH) & (previous_action != CLIFF_CATCH),
+        "respawn": np.linalg.norm(state[..., 2:4], axis=-1) > TELEPORT_SPEED,
+    }
+    return {name: flag.any(axis=-1) for name, flag in flags.items()}
+
+
+def window_events(events: dict[str, np.ndarray], starts: np.ndarray, horizon: int) -> dict[str, np.ndarray]:
+    """Per-rollout flags [B]: did each event happen in frames start+1 .. start+horizon? Plus 'none'."""
+    result = {}
+    for name, flag in events.items():
+        count = np.concatenate([[0], np.cumsum(flag)])  # count[t] = events in frames 0..t-1
+        result[name] = (count[starts + horizon + 1] - count[starts + 1]) > 0
+    result["none"] = ~np.any(np.stack(list(result.values())), axis=0)
+    return result
+
+
+def rollout_position_error(predicted: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """Per-rollout position error [B]: x/y distance averaged over both players."""
+    return np.linalg.norm(predicted[..., 0:2] - target[..., 0:2], axis=-1).mean(axis=-1)
+
+
 def field_errors(predicted: np.ndarray, target: np.ndarray) -> tuple[np.ndarray, dict[str, float]]:
     """Per-field mean absolute error [12], and exact-match accuracy for whole-number fields."""
     mae = np.abs(predicted - target).mean(axis=tuple(range(predicted.ndim - 1)))
@@ -102,6 +136,12 @@ def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor,
     action_accuracy = {name: {h: [] for h in horizons} for name in ("model", "copy_last")}
     field_mae = {name: {h: [] for h in horizons} for name in names}
     field_accuracy = {name: {h: [] for h in horizons} for name in names}
+    curve_steps = tuple(range(1, max(horizons) + 1))
+    curve = {name: {h: [] for h in curve_steps} for name in names}
+    event_groups = EVENTS + ("none",)
+    # Per-rollout errors, pooled across replays, for the event breakdown.
+    event_errors = {name: {h: [] for h in horizons} for name in names}
+    event_flags = {h: {event: [] for event in event_groups} for h in horizons}
     rollouts = 0
 
     for path in files:
@@ -112,12 +152,18 @@ def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor,
             continue
         rollouts += len(starts)
 
-        predicted = model_rollout(model, replay, starts, device, mean, std, context, horizons, delta_scale, kinematic)
+        predicted = model_rollout(model, replay, starts, device, mean, std, context, curve_steps, delta_scale, kinematic)
         initial = replay["state"][starts]
         baselines = {
-            "copy_last": baseline_rollout(initial, None, copy_last, horizons),
-            "constant_velocity": baseline_rollout(initial, None, constant_velocity, horizons),
+            "copy_last": baseline_rollout(initial, None, copy_last, curve_steps),
+            "constant_velocity": baseline_rollout(initial, None, constant_velocity, curve_steps),
         }
+        for h in curve_steps:
+            target = replay["state"][starts + h]
+            curve["model"][h].append(position_error(predicted[h][0], target))
+            for name, outputs in baselines.items():
+                curve[name][h].append(position_error(outputs[h], target))
+        events = frame_events(replay["state"], replay["action"])
         for h in horizons:
             target = replay["state"][starts + h]
             target_action = replay["action"][starts + h]
@@ -127,6 +173,9 @@ def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor,
                 mae, accuracy = field_errors(predicted_state, target)
                 field_mae[name][h].append(mae)
                 field_accuracy[name][h].append(accuracy)
+                event_errors[name][h].append(rollout_position_error(predicted_state, target))
+            for event, flag in window_events(events, starts, h).items():
+                event_flags[h][event].append(flag)
             action_accuracy["model"][h].append(float((predicted[h][1] == target_action).mean()))
             action_accuracy["copy_last"][h].append(float((replay["action"][starts] == target_action).mean()))
 
@@ -152,7 +201,28 @@ def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor,
         }
     summary["uplift"] = position_uplift(summary, horizons)
     summary["field_uplift_vs_best_baseline"] = field_uplift(summary, horizons)
+    summary["position_error_curve"] = {
+        name: [mean_of(curve[name][h]) for h in curve_steps] for name in names
+    }
+    summary["events"] = event_breakdown(event_errors, event_flags, horizons, event_groups) if rollouts else {}
     return summary
+
+
+def event_breakdown(event_errors: dict, event_flags: dict, horizons, event_groups) -> dict:
+    """Position error per event type: rollouts whose window contains that event vs none."""
+    result = {}
+    for event in event_groups:
+        result[event] = {}
+        for h in horizons:
+            flag = np.concatenate(event_flags[h][event])
+            row = {"rollouts": int(flag.sum())}
+            for name in event_errors:
+                errors = np.concatenate(event_errors[name][h])[flag]
+                row[name] = float(errors.mean()) if len(errors) else None
+            baselines = [row[b] for b in ("copy_last", "constant_velocity") if row[b] is not None]
+            row["uplift_vs_best_baseline"] = uplift(min(baselines), row["model"]) if baselines else None
+            result[event][str(h)] = row
+    return result
 
 
 def field_uplift(summary: dict, horizons: tuple[int, ...]) -> dict:
