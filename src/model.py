@@ -27,15 +27,20 @@ class MeleeWorldModel(nn.Module):
         self.delta_head = nn.Linear(hidden_size, 2 * state_size)
         self.action_head = nn.Linear(hidden_size, 2 * action_classes)
 
-    def forward(self, state: torch.Tensor, controller: torch.Tensor) -> dict[str, torch.Tensor]:
+    def forward(
+        self,
+        state: torch.Tensor,
+        controller: torch.Tensor,
+        hidden: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
         batch, frames, players, state_fields = state.shape
         features = torch.cat([state, controller], dim=-1).reshape(
             batch, frames, players * (state_fields + controller.shape[-1])
         )
-        hidden, _ = self.gru(features)
-        delta = self.delta_head(hidden)
-        action_logits = self.action_head(hidden).reshape(
+        output, hidden = self.gru(features, hidden)
+        delta = self.delta_head(output)
+        action_logits = self.action_head(output).reshape(
             batch, frames, players, -1
         )
         predicted_delta = delta.reshape(batch, frames, players, state_fields)
-        return {"state_delta": predicted_delta, "action_logits": action_logits}
+        return {"state_delta": predicted_delta, "action_logits": action_logits, "hidden": hidden}

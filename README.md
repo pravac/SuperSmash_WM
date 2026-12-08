@@ -79,11 +79,25 @@ A 5× position/velocity continuous-loss experiment was tested on GPU 2 for epoch
 
 **Negative — epoch-19 checkpoint lost:** The weighted-loss run wrote into `runs/gru_v1/`, overwriting the equal-weight checkpoints. `latest.pt` is now epoch 23 (val 1.475) and `best.pt` is epoch 21 (val 1.469), both from the reverted experiment. `metrics.jsonl` and `eval.json` still describe the equal-weight run (through epoch 19), so they no longer match the saved weights. Resuming with `--resume runs/gru_v1/latest.pt` would continue the reverted experiment, and with the default `--epochs 20` would not train at all. The equal-weight model must be retrained to recover the epoch-19 baseline; future experiments should use their own `--runs` directory.
 
-## Known Issues
+## Evaluation Fixes (Improvement)
 
-- **Model rollout drops GRU memory:** `src/eval.py` calls the model on one frame at a time without carrying the hidden state, so each rollout step starts from a zero hidden state. This likely contributes to the large 10/60-frame error.
-- **Baseline rollouts start at frame 0:** Frame-0 velocity is set to zero by the parser and the opening frames are pre-game, so copy-last and constant-velocity produce identical, near-zero errors. Rollouts should start from in-game frames.
-- **Missing-port padding width:** `src/parser.py` pads a missing port's state with 11 values while real states have 12, which would fail when building the frame array.
+Fixed the three issues found in review:
+
+- **GRU memory in rollouts:** `MeleeWorldModel.forward` now accepts and returns the GRU hidden state. `src/eval.py` reads 60 real context frames to build the hidden state, then rolls out open-loop while carrying it forward.
+- **In-game start points:** Rollouts (model and baselines) start at 20 evenly spaced in-game frames per replay, after the ~123-frame entry countdown, and cover all 78 test replays (about 1,400 rollouts) instead of frame 0 of 20 replays. Copy-last action accuracy is also reported.
+- **Parser padding:** Missing ports are padded with 12 state values, and frame validity checks all 12 fields.
+
+**Negative — earlier benchmarks were not meaningful:** All results before this fix measured the frozen entry countdown, where nothing moves. Re-evaluated on in-game frames, the baselines are much harder to beat:
+
+| Position error (test) | 1 frame | 10 frames | 60 frames |
+|---|---|---|---|
+| Copy-last | 1.13 | 10.86 | 41.48 |
+| Constant-velocity | 0.30 | 9.22 | 77.37 |
+| Weighted-loss GRU, epoch 23 (reverted) | 1.26 | 14.73 | 84.01 |
+
+Re-running the new evaluation overwrote the old `runs/gru_v1/eval.json`; its countdown-frame numbers are kept in "Current Training Status" above.
+
+**Training bookkeeping:** `src/train.py` now saves `best.pt` by validation loss, computes train-split normalization stats when a run folder has none, and writes `args.json` so each run keeps its configuration.
 
 ## Reproducibility
 
