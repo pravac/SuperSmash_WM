@@ -1,4 +1,9 @@
-"""Teacher-forcing training loop with resumable checkpoints."""
+"""Training loop with resumable checkpoints.
+
+Each 120-frame window is trained with teacher forcing (the real state is fed at every frame).
+With --rollout-steps K, the last K frames are instead predicted open-loop: the model is fed its
+own predicted state and action state, and is penalized for the error that accumulates.
+"""
 
 from __future__ import annotations
 
@@ -12,12 +17,13 @@ from torch import nn
 from torch.utils.data import DataLoader
 
 from src.dataset import SequenceDataset, discover_split_files
+from src.dynamics import next_state as step_state
 from src.model import MeleeWorldModel
 from src.normalize import compute_delta_std, compute_stats
 
 
 def save_checkpoint(path: Path, model, optimizer, epoch: int, metrics: dict, best_val: float,
-                    model_config: dict) -> None:
+                    model_config: dict, target_config: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save({
         "epoch": epoch,
@@ -26,16 +32,51 @@ def save_checkpoint(path: Path, model, optimizer, epoch: int, metrics: dict, bes
         "metrics": metrics,
         "best_val": best_val,
         "model_config": model_config,
+        "target_config": target_config,
     }, path)
 
 
-def model_inputs(batch, device) -> dict:
-    """Categorical inputs for the model; ignored unless it was built with embed=True."""
-    return {
-        "action": batch["action"].to(device),
-        "character": batch["character"].to(device),
-        "stage": batch["stage"].to(device),
-    }
+def sequence_loss(model, batch, device, mean, std, delta_scale, kinematic: bool, rollout_steps: int,
+                  rollout_weight: float) -> torch.Tensor:
+    """Teacher-forced loss on the window, plus open-loop rollout loss on its last `rollout_steps` frames.
+
+    With rollout_steps=0 this is exactly the original objective: MSE on (scaled) state changes plus
+    cross entropy on the next action state.
+    """
+    mse = nn.MSELoss()
+    ce = nn.CrossEntropyLoss(ignore_index=-1)
+    state = (batch["state"].to(device) - mean) / std
+    next_state = (batch["next_state"].to(device) - mean) / std
+    controller = batch["input"].to(device)
+    action = batch["action"].to(device)
+    next_action = batch["next_action"].to(device).long()
+    ids = {"character": batch["character"].to(device), "stage": batch["stage"].to(device)}
+
+    def action_loss(logits, target):
+        return ce(logits.reshape(-1, logits.shape[-1]), target.reshape(-1))
+
+    context = state.shape[1] - rollout_steps
+    output = model(state[:, :context], controller[:, :context], action=action[:, :context], **ids)
+    predicted = step_state(state[:, :context], output["state_delta"], mean, std, delta_scale, kinematic)
+    loss = mse((predicted - state[:, :context]) / delta_scale, (next_state[:, :context] - state[:, :context]) / delta_scale)
+    loss = loss + action_loss(output["action_logits"], next_action[:, :context])
+    if rollout_steps == 0:
+        return loss
+
+    hidden = output["hidden"]
+    current = state[:, context:context + 1]
+    current_action = action[:, context:context + 1]
+    rollout_loss = 0.0
+    for step in range(rollout_steps):
+        frame = context + step
+        output = model(current, controller[:, frame:frame + 1], hidden, action=current_action, **ids)
+        hidden = output["hidden"]
+        current = step_state(current, output["state_delta"], mean, std, delta_scale, kinematic)
+        target = next_state[:, frame:frame + 1]
+        rollout_loss = rollout_loss + mse(current / delta_scale, target / delta_scale)
+        rollout_loss = rollout_loss + action_loss(output["action_logits"], next_action[:, frame:frame + 1])
+        current_action = output["action_logits"].argmax(dim=-1)
+    return loss + rollout_weight * rollout_loss / rollout_steps
 
 
 def main() -> None:
@@ -53,6 +94,12 @@ def main() -> None:
     parser.add_argument("--embed", action="store_true",
                         help="Give the model learned embeddings of action state, character, and stage")
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--kinematic", action="store_true",
+                        help="Derive next position from predicted next velocity (starts at constant-velocity)")
+    parser.add_argument("--rollout-steps", type=int, default=0,
+                        help="Predict the last K frames of each window open-loop and penalize accumulated error")
+    parser.add_argument("--rollout-weight", type=float, default=1.0)
+    parser.add_argument("--grad-clip", type=float, help="Clip gradient norm to this value")
     args = parser.parse_args()
 
     torch.manual_seed(args.seed)
@@ -74,19 +121,20 @@ def main() -> None:
     # Model outputs delta / delta_scale; 1.0 reproduces the original equal-weight objective.
     delta_scale = torch.tensor(stats["delta_std"] if args.delta_norm else [1.0] * 12, dtype=torch.float32)
     (args.runs / "args.json").write_text(json.dumps({k: str(v) for k, v in vars(args).items()}, indent=2))
-    mean = torch.tensor(stats["mean"], dtype=torch.float32)
-    std = torch.tensor(stats["std"], dtype=torch.float32)
+    mean = torch.tensor(stats["mean"], dtype=torch.float32).to(device)
+    std = torch.tensor(stats["std"], dtype=torch.float32).to(device)
+    delta_scale = delta_scale.to(device)
 
     train_loader = DataLoader(SequenceDataset(train_files), batch_size=args.batch_size, shuffle=True)
     val_loader = DataLoader(SequenceDataset(val_files), batch_size=args.batch_size) if val_files else None
 
     model_config = {"core": args.core, "embed": args.embed}
+    target_config = {"delta_norm": args.delta_norm, "kinematic": args.kinematic}
     model = MeleeWorldModel(**model_config).to(device)
-    print(json.dumps({"model_config": model_config,
+    print(json.dumps({"model_config": model_config, "target_config": target_config,
                       "parameters": sum(p.numel() for p in model.parameters())}), flush=True)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
-    mse = nn.MSELoss()
-    ce = nn.CrossEntropyLoss(ignore_index=-1)
+    loss_args = (device, mean, std, delta_scale, args.kinematic, args.rollout_steps, args.rollout_weight)
 
     start_epoch = 0
     best_val = float("inf")
@@ -102,22 +150,12 @@ def main() -> None:
         model.train()
         train_loss = 0.0
         for batch_index, batch in enumerate(train_loader, start=1):
-            state_raw = batch["state"].to(device)
-            controller = batch["input"].to(device)
-            next_state_raw = batch["next_state"].to(device)
-            next_action = batch["next_action"].to(device)
-
-            state = (state_raw - mean.to(device)) / std.to(device)
-            next_state = (next_state_raw - mean.to(device)) / std.to(device)
-            output = model(state, controller, **model_inputs(batch, device))
-            target_delta = (next_state - state) / delta_scale.to(device)
-            continuous_loss = mse(output["state_delta"], target_delta)
-            logits = output["action_logits"]
-            action_loss = ce(logits.reshape(-1, logits.shape[-1]), next_action.reshape(-1).long())
-            loss = continuous_loss + action_loss
+            loss = sequence_loss(model, batch, *loss_args)
 
             optimizer.zero_grad()
             loss.backward()
+            if args.grad_clip:
+                nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)
             optimizer.step()
             train_loss += float(loss.detach())
             if batch_index % 10 == 0:
@@ -134,26 +172,15 @@ def main() -> None:
             with torch.no_grad():
                 for batch in val_loader:
                     val_batch_count += 1
-                    state_raw = batch["state"].to(device)
-                    controller = batch["input"].to(device)
-                    next_state_raw = batch["next_state"].to(device)
-                    next_action = batch["next_action"].to(device)
-
-                    state = (state_raw - mean.to(device)) / std.to(device)
-                    next_state = (next_state_raw - mean.to(device)) / std.to(device)
-                    output = model(state, controller, **model_inputs(batch, device))
-                    val_loss += float(mse(output["state_delta"], (next_state - state) / delta_scale.to(device)) + ce(
-                        output["action_logits"].reshape(-1, output["action_logits"].shape[-1]),
-                        next_action.reshape(-1).long(),
-                    ))
+                    val_loss += float(sequence_loss(model, batch, *loss_args))
             metrics["val_loss"] = val_loss / val_batch_count
 
         print(json.dumps(metrics))
         current_val = metrics.get("val_loss", metrics["train_loss"])
         if current_val < best_val:
             best_val = current_val
-            save_checkpoint(args.runs / "best.pt", model, optimizer, epoch, metrics, best_val, model_config)
-        save_checkpoint(args.runs / "latest.pt", model, optimizer, epoch, metrics, best_val, model_config)
+            save_checkpoint(args.runs / "best.pt", model, optimizer, epoch, metrics, best_val, model_config, target_config)
+        save_checkpoint(args.runs / "latest.pt", model, optimizer, epoch, metrics, best_val, model_config, target_config)
         with (args.runs / "metrics.jsonl").open("a") as handle:
             handle.write(json.dumps(metrics) + "\n")
 

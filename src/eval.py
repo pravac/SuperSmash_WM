@@ -17,6 +17,7 @@ import torch
 
 from src.baselines import constant_velocity, copy_last, position_error, rollout as baseline_rollout
 from src.dataset import discover_split_files
+from src.dynamics import next_state as step_state
 from src.model import MeleeWorldModel
 
 GAME_START_FRAME = 123
@@ -51,7 +52,8 @@ def start_frames(length: int, context: int, horizon: int, starts_per_replay: int
 @torch.no_grad()
 def model_rollout(model, replay: dict[str, np.ndarray], starts: np.ndarray, device: torch.device,
                   mean: torch.Tensor, std: torch.Tensor, context: int,
-                  horizons: tuple[int, ...], delta_scale: torch.Tensor | None = None) -> dict[int, tuple[np.ndarray, np.ndarray]]:
+                  horizons: tuple[int, ...], delta_scale: torch.Tensor | None = None,
+                  kinematic: bool = False) -> dict[int, tuple[np.ndarray, np.ndarray]]:
     """Return {horizon: (predicted_state [B,2,12], predicted_action [B,2])}, batched over starts.
 
     Burn-in uses real states and action states. The rollout then feeds back the model's own
@@ -83,7 +85,7 @@ def model_rollout(model, replay: dict[str, np.ndarray], starts: np.ndarray, devi
         controller_t = controller[starts_t + step - 1][:, None]
         output = model(current, controller_t, hidden, action=current_action, **ids)
         hidden = output["hidden"]
-        current = current + output["state_delta"] * scale
+        current = step_state(current, output["state_delta"], mean, std, scale, kinematic)
         current_action = output["action_logits"].argmax(dim=-1)
         if step in horizons:
             denormalized = (current * std + mean)[:, 0].cpu().numpy()
@@ -93,7 +95,7 @@ def model_rollout(model, replay: dict[str, np.ndarray], starts: np.ndarray, devi
 
 def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor, std: torch.Tensor,
              context: int = 60, starts_per_replay: int = 20, horizons: tuple[int, ...] = (1, 10, 60),
-             delta_scale: torch.Tensor | None = None) -> dict:
+             delta_scale: torch.Tensor | None = None, kinematic: bool = False) -> dict:
     model.eval()
     names = ("model", "copy_last", "constant_velocity")
     position = {name: {h: [] for h in horizons} for name in names}
@@ -110,7 +112,7 @@ def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor,
             continue
         rollouts += len(starts)
 
-        predicted = model_rollout(model, replay, starts, device, mean, std, context, horizons, delta_scale)
+        predicted = model_rollout(model, replay, starts, device, mean, std, context, horizons, delta_scale, kinematic)
         initial = replay["state"][starts]
         baselines = {
             "copy_last": baseline_rollout(initial, None, copy_last, horizons),
@@ -198,28 +200,31 @@ def main() -> None:
     parser.add_argument("--max-replays", type=int)
     parser.add_argument("--context", type=int, default=60)
     parser.add_argument("--starts-per-replay", type=int, default=20)
-    parser.add_argument("--delta-norm", action="store_true", help="Checkpoint was trained with --delta-norm")
+    parser.add_argument("--delta-norm", action="store_true",
+                        help="Checkpoint was trained with --delta-norm (only needed for checkpoints without target_config)")
     parser.add_argument("--output", type=Path, help="Defaults to <runs>/eval.json")
     args = parser.parse_args()
 
     stats = json.loads((args.runs / "stats.json").read_text())
     mean = torch.tensor(stats["mean"], dtype=torch.float32)
     std = torch.tensor(stats["std"], dtype=torch.float32)
-    delta_scale = None
-    if args.delta_norm:
-        delta_scale = torch.tensor(stats["delta_std"], dtype=torch.float32)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=True)
+    target_config = checkpoint.get("target_config", {"delta_norm": args.delta_norm, "kinematic": False})
+    delta_scale = None
+    if target_config["delta_norm"]:
+        delta_scale = torch.tensor(stats["delta_std"], dtype=torch.float32)
     model = MeleeWorldModel(**checkpoint.get("model_config", {})).to(device)
     model.load_state_dict(checkpoint["model"])
 
     files = discover_split_files(args.processed, args.split)[: args.max_replays]
     summary = evaluate(model, files, device, mean, std, args.context, args.starts_per_replay,
-                       delta_scale=delta_scale)
+                       delta_scale=delta_scale, kinematic=target_config["kinematic"])
     summary["checkpoint"] = str(args.checkpoint)
     summary["checkpoint_epoch"] = checkpoint.get("epoch")
     summary["model_config"] = checkpoint.get("model_config", {})
+    summary["target_config"] = target_config
     summary["split"] = args.split
 
     output = args.output or args.runs / "eval.json"

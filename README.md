@@ -153,6 +153,33 @@ Validation loss is not comparable across delta-norm and non-delta-norm runs.
 - **Negative — 49 empty replays:** 49 of 688 processed replays have zero valid frames, so training uses 639. Cause not yet investigated.
 - **Next:** Predict a residual on top of constant-velocity so 1-frame position starts at baseline quality, then train on multi-step open-loop rollouts to reduce drift.
 
+## Kinematic Targets and Rollout Training
+
+**`--kinematic`:** The parser defines velocity as the per-frame change in position, so next position = current position + next velocity exactly. With this flag the model predicts the velocity change and position follows from it (`src/dynamics.py`). A zero velocity change then reproduces constant-velocity.
+
+**`--rollout-steps K`:** The last K frames of each 120-frame training window are predicted open-loop. The model is fed its own predicted state and action state and is penalized for the accumulated error, in the same units as the delta-normalized loss. The rest of the window is still teacher-forced.
+
+Checkpoints now record these settings (`target_config`), and evaluation reads them automatically.
+
+All four runs: embeddings, delta-norm, kinematic, gradient-norm clip 1.0, 20 epochs, GPUs 2–5. Rollout training costs about 2× (GRU) and 3× (transformer) the training time.
+
+| Run | 1f pos | 10f pos | 60f pos | vs best baseline 1/10/60 | action acc 1/10/60 |
+|---|---|---|---|---|---|
+| Best baseline | 0.30 | 9.22 | 41.48 | | copy-last: 0.904 / 0.458 / 0.055 |
+| Transformer + emb + delta-norm (previous best) | 0.57 | 11.60 | 99.13 | -93% / -26% / -139% | 0.933 / 0.530 / 0.074 |
+| Transformer, kinematic | 0.70 | 19.77 | 152.14 | -135% / -115% / -267% | 0.932 / 0.527 / 0.062 |
+| GRU, kinematic | 0.88 | 17.01 | 235.97 | -196% / -85% / -469% | 0.937 / 0.546 / 0.059 |
+| Transformer, kinematic + 10-step rollout | 1.32 | 27.32 | 163.43 | -345% / -196% / -294% | 0.914 / 0.545 / 0.117 |
+| **GRU, kinematic + 10-step rollout** | 1.63 | **7.26** | **36.82** | -449% / **+21%** / **+11%** | 0.903 / **0.655** / **0.221** |
+
+- **Improvement — first position win:** GRU + kinematic + 10-step rollout training (`runs/gru_kin_roll10/`) beats the best baseline on position at 10 frames (+21%) and 60 frames (+11%). That's +44% and +47% vs the reference GRU.
+- **Improvement — 60-frame fields:** The same model beats the best baseline at 60 frames on x (+7%), y (+12%), vertical velocity (+3%), shield (+10%), jumps left (+5%), airborne (+18%), and action frame counter (+22%). Airborne accuracy is 0.721 vs 0.596, jumps-left accuracy 0.533 vs 0.480.
+- **Improvement — action state:** Its action accuracy is 0.655 vs 0.458 at 10 frames and 0.221 vs 0.055 at 60 frames (4× copy-last).
+- **Negative — 1-frame accuracy:** Rollout training trades away 1-frame accuracy: 1.63 position error vs 0.30 for constant-velocity, worse than every earlier model. Percent, stocks, and facing also still lose at 60 frames.
+- **Negative — kinematic alone:** Without rollout training, kinematic targets made 10- and 60-frame drift worse for both cores. Their 1-frame x error (0.47) is still worse than constant-velocity (0.12). Respawn teleports create huge one-frame "velocities" that likely dominate the velocity MSE.
+- **Negative — transformer + rollout:** The transformer did not benefit from rollout training (60f: 163 vs 37 for the GRU). Likely cause: it learns absolute positions within the window. Training rollouts always occupy positions 110–119, while evaluation rollouts occupy 60–119, so most evaluated positions were never trained open-loop.
+- **Next:** Longer rollout training for the GRU (30–60 steps). A robust loss or masking of respawn frames for 1-frame accuracy. Randomized rollout start positions for the transformer.
+
 ## Reproducibility
 
 Use deterministic replay sampling and replay-name hashing for split assignment. Save checkpoints in `runs/`, retain configuration with each experiment, and never commit raw replay or training artifacts.
