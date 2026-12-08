@@ -239,6 +239,28 @@ No batch has been skipped so far.
 - **Negative:** 1-frame position error still loses to constant-velocity (0.78–0.90 vs 0.30). Percent and stocks still lose at 60f (−6% each). Validation loss flattens from about epoch 14 on 688 replays, the first sign of overfitting.
 - **Negative — Kirby action states:** On the 14K-replay set, both first runs crashed with a CUDA device-side assert. Kirby's copy abilities use action-state IDs up to 536, beyond the 525-class vocabulary; 7 of 14,100 replays contain them. The vocabulary is now part of `model_config` (`--action-classes`, default 1024; old checkpoints keep 525). Training checks the range at startup and exits with a clear message.
 
+## Scaled Training (14K Replays)
+
+The 20K-replay download yielded 15,069 eligible replays. 969 are the same game stored under both characters' folders, leaving 14,100 unique replays (11,246 train / 1,377 val / 1,477 test), 20× the original set. Only 10 were malformed. Splits are by replay-name hash, so the original 78 test replays are also test replays here, and no original test game is in the scaled training set.
+
+Both runs: stable recipe, 30-step rollouts, batch 64, 8 epochs, about 17 min per epoch on one H100.
+
+| Run (original 78-replay test set) | 1f | 10f | 60f | vs best baseline 10/60 | action acc 10f / 60f | fields beating best baseline at 60f |
+|---|---|---|---|---|---|---|
+| Best baseline | 0.30 | 9.22 | 41.48 | | 0.458 / 0.055 | |
+| roll60 stable, 688 replays | 0.90 | 5.48 | 24.31 | +41% / +41% | 0.733 / 0.524 | 10 of 12 |
+| roll30 stable, 14K, no mask | 0.74 | 6.16 | 24.21 | +33% / +42% | 0.805 / 0.542 | 11 of 12 |
+| **roll30 + mask stable, 14K** | **0.44** | **4.72** | **21.72** | **+49% / +48%** | **0.837 / 0.587** | **11 of 12** |
+
+On the larger 1,477-replay test set (29,540 rollouts), the masked 14K model scores +47% at 10f and +40% at 60f vs the best baseline (5.37 and 24.83 position error), so the gain generalizes.
+
+- **Improvement — more data:** Going from 688 to 14K replays brings the best model to +49% (10f) and +48% (60f) on position. 1-frame error falls to 0.44 (vs 0.78 with the same recipe on 688 replays). 60-frame action accuracy is 0.587, 10.7× copy-last. Validation loss was still falling in the last epoch, so more data and epochs should help further.
+- **Improvement — fields:** At 60 frames, 11 of 12 fields beat the best baseline: x +50%, y +44%, horizontal velocity +56%, vertical velocity +48%, percent +7% (losing before scaling), shield +64%, facing +45%, jumps left +57%, hitstun +36%, action frame +52%, airborne +59%.
+- **Improvement — events (original test, 60f):** hits +41%, landings +50%, ledge grabs +51%, quiet windows +60%.
+- **Trade-off — mask:** Without the mask, the 14K model predicts respawns +75–85% better than baselines, but is weaker on everything else (60f position +42% vs +48%).
+- **Improvement — one-step weight (`--teacher-weight 10`, 688 replays, 60-step):** 1-frame error falls 41% (0.90 → 0.53) while 10- and 60-frame error barely move (5.81 and 24.47).
+- **Negative:** 1-frame position still loses to constant-velocity (0.44 vs 0.30), mostly on y. Stocks still lose at 60f (−9%).
+
 ## Reproducibility
 
 Use deterministic replay sampling and replay-name hashing for split assignment. Save checkpoints in `runs/`, retain configuration with each experiment, and never commit raw replay or training artifacts.
