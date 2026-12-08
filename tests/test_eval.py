@@ -21,13 +21,16 @@ def test_evaluate_smoke(tmp_path):
         state=rng.normal(size=(frames, 2, 12)).astype(np.float32),
         input=rng.normal(size=(frames, 2, 12)).astype(np.float32),
         action=rng.integers(0, 525, size=(frames, 2)).astype(np.int32),
+        character=np.asarray([2, 20], dtype=np.int16),
+        stage=np.asarray([31], dtype=np.int16),
     )
-    model = MeleeWorldModel(hidden_size=16)
-    summary = evaluate(model, [path], torch.device("cpu"), torch.zeros(12), torch.ones(12),
-                       context=30, starts_per_replay=5)
-    assert summary["rollouts"] == 5
-    for name in ("model", "copy_last", "constant_velocity"):
-        assert set(summary[name]["position_error"]) == {"1", "10", "60"}
+    for config in ({}, {"embed": True}, {"core": "transformer", "embed": True}):
+        model = MeleeWorldModel(hidden_size=16, **config)
+        summary = evaluate(model, [path], torch.device("cpu"), torch.zeros(12), torch.ones(12),
+                           context=30, starts_per_replay=5)
+        assert summary["rollouts"] == 5
+        for name in ("model", "copy_last", "constant_velocity"):
+            assert set(summary[name]["position_error"]) == {"1", "10", "60"}
 
 
 def test_uplift_sign_and_best_baseline():

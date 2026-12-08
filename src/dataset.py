@@ -33,6 +33,8 @@ class SequenceDataset(Dataset):
                     "state": data["state"],
                     "action": data["action"],
                     "input": data["input"],
+                    "character": data["character"] if "character" in data else np.zeros(2, np.int16),
+                    "stage": data["stage"] if "stage" in data else np.zeros(1, np.int16),
                 }
             frame_count = replay_data["state"].shape[0]
             self.cache[path] = replay_data
@@ -60,6 +62,8 @@ class SequenceDataset(Dataset):
             "input": torch.from_numpy(controller),
             "next_state": torch.from_numpy(next_state),
             "next_action": torch.from_numpy(next_action),
+            "character": torch.from_numpy(data["character"].astype(np.int64)),
+            "stage": torch.from_numpy(data["stage"].astype(np.int64)),
         }
 
 

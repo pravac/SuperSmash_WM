@@ -23,3 +23,42 @@ def test_hidden_state_carries_across_calls():
     first = model(state[:, :3], controller[:, :3])
     second = model(state[:, 3:], controller[:, 3:], first["hidden"])
     assert torch.allclose(full[:, 3:], second["state_delta"], atol=1e-6)
+
+
+def categorical_inputs(batch, frames):
+    return {
+        "action": torch.randint(0, 525, (batch, frames, 2)),
+        "character": torch.tensor([[2, 20]] * batch),
+        "stage": torch.tensor([[31]] * batch),
+    }
+
+
+def test_embedded_models_shapes():
+    for core in ("gru", "transformer"):
+        model = MeleeWorldModel(hidden_size=32, core=core, embed=True)
+        output = model(torch.zeros(3, 10, 2, 12), torch.zeros(3, 10, 2, 12), **categorical_inputs(3, 10))
+        assert output["state_delta"].shape == (3, 10, 2, 12)
+        assert output["action_logits"].shape == (3, 10, 2, 525)
+
+
+def test_transformer_is_causal_and_cache_matches_full_pass():
+    torch.manual_seed(0)
+    model = MeleeWorldModel(hidden_size=32, core="transformer", embed=True).eval()
+    state, controller = torch.randn(1, 6, 2, 12), torch.randn(1, 6, 2, 12)
+    ids = categorical_inputs(1, 6)
+    full = model(state, controller, **ids)["state_delta"]
+
+    changed = state.clone()
+    changed[:, 4:] += 5.0  # future frames must not affect earlier predictions
+    assert torch.allclose(full[:, :4], model(changed, controller, **ids)["state_delta"][:, :4], atol=1e-5)
+
+    first_ids = {k: (v[:, :3] if k == "action" else v) for k, v in ids.items()}
+    rest_ids = {k: (v[:, 3:] if k == "action" else v) for k, v in ids.items()}
+    first = model(state[:, :3], controller[:, :3], **first_ids)
+    second = model(state[:, 3:], controller[:, 3:], first["hidden"], **rest_ids)
+    assert torch.allclose(full[:, 3:], second["state_delta"], atol=1e-5)
+
+
+def test_old_gru_checkpoint_keys_still_load():
+    old_keys = {"gru.weight_ih_l0", "delta_head.weight", "action_head.weight"}
+    assert old_keys <= set(MeleeWorldModel().state_dict())

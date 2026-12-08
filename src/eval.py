@@ -35,31 +35,42 @@ def start_frames(length: int, context: int, horizon: int, starts_per_replay: int
 def model_rollout(model, replay: dict[str, np.ndarray], starts: np.ndarray, device: torch.device,
                   mean: torch.Tensor, std: torch.Tensor, context: int,
                   horizons: tuple[int, ...], delta_scale: torch.Tensor | None = None) -> dict[int, tuple[np.ndarray, np.ndarray]]:
-    """Return {horizon: (predicted_state [B,2,12], predicted_action [B,2])}, batched over starts."""
+    """Return {horizon: (predicted_state [B,2,12], predicted_action [B,2])}, batched over starts.
+
+    Burn-in uses real states and action states. The rollout then feeds back the model's own
+    predicted state and predicted action state, with the real recorded controller inputs.
+    """
     state = torch.from_numpy(replay["state"]).float().to(device)
     controller = torch.from_numpy(replay["input"]).float().to(device)
+    action = torch.from_numpy(replay["action"]).long().to(device)
     mean, std = mean.to(device), std.to(device)
     scale = delta_scale.to(device) if delta_scale is not None else torch.ones_like(std)
     starts_t = torch.from_numpy(starts).to(device)
+    batch = len(starts)
+    ids = {
+        "character": torch.from_numpy(replay["character"].astype(np.int64)).to(device).expand(batch, 2),
+        "stage": torch.from_numpy(replay["stage"].astype(np.int64)).to(device).expand(batch, 1),
+    }
 
     hidden = None
     if context > 0:
         offsets = torch.arange(-context, 0, device=device)
         index = starts_t[:, None] + offsets[None, :]  # [B, context]
         burn_state = (state[index] - mean) / std
-        hidden = model(burn_state, controller[index])["hidden"]
+        hidden = model(burn_state, controller[index], action=action[index], **ids)["hidden"]
 
     current = (state[starts_t][:, None] - mean) / std  # [B, 1, 2, 12], normalized
+    current_action = action[starts_t][:, None]  # [B, 1, 2]
     outputs = {}
     for step in range(1, max(horizons) + 1):
         controller_t = controller[starts_t + step - 1][:, None]
-        output = model(current, controller_t, hidden)
+        output = model(current, controller_t, hidden, action=current_action, **ids)
         hidden = output["hidden"]
         current = current + output["state_delta"] * scale
+        current_action = output["action_logits"].argmax(dim=-1)
         if step in horizons:
             denormalized = (current * std + mean)[:, 0].cpu().numpy()
-            action = output["action_logits"][:, 0].argmax(dim=-1).cpu().numpy()
-            outputs[step] = (denormalized, action)
+            outputs[step] = (denormalized, current_action[:, 0].cpu().numpy())
     return outputs
 
 
@@ -74,7 +85,7 @@ def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor,
 
     for path in files:
         with np.load(path, allow_pickle=False) as data:
-            replay = {key: data[key].copy() for key in ("state", "input", "action")}
+            replay = {key: data[key].copy() for key in ("state", "input", "action", "character", "stage")}
         starts = start_frames(len(replay["state"]), context, max(horizons), starts_per_replay)
         if len(starts) == 0:
             continue
@@ -154,8 +165,8 @@ def main() -> None:
         delta_scale = torch.tensor(stats["delta_std"], dtype=torch.float32)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = MeleeWorldModel().to(device)
     checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=True)
+    model = MeleeWorldModel(**checkpoint.get("model_config", {})).to(device)
     model.load_state_dict(checkpoint["model"])
 
     files = discover_split_files(args.processed, args.split)[: args.max_replays]
@@ -163,6 +174,7 @@ def main() -> None:
                        delta_scale=delta_scale)
     summary["checkpoint"] = str(args.checkpoint)
     summary["checkpoint_epoch"] = checkpoint.get("epoch")
+    summary["model_config"] = checkpoint.get("model_config", {})
     summary["split"] = args.split
 
     output = args.output or args.runs / "eval.json"
