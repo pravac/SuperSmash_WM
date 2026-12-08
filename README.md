@@ -77,6 +77,14 @@ These are small-sample held-out smoke results, not final 1,000-replay benchmark 
 
 A 5× position/velocity continuous-loss experiment was tested on GPU 2 for epochs 21–23. It produced validation loss 1.47–1.48, worse than the original epoch-14/19 validation loss near 0.84–0.85. The experiment was terminated and the weighted-loss code was reverted. The original equal-weight objective remains the stable baseline for future tuning.
 
+**Negative — epoch-19 checkpoint lost:** The weighted-loss run wrote into `runs/gru_v1/`, overwriting the equal-weight checkpoints. `latest.pt` is now epoch 23 (val 1.475) and `best.pt` is epoch 21 (val 1.469), both from the reverted experiment. `metrics.jsonl` and `eval.json` still describe the equal-weight run (through epoch 19), so they no longer match the saved weights. Resuming with `--resume runs/gru_v1/latest.pt` would continue the reverted experiment, and with the default `--epochs 20` would not train at all. The equal-weight model must be retrained to recover the epoch-19 baseline; future experiments should use their own `--runs` directory.
+
+## Known Issues
+
+- **Model rollout drops GRU memory:** `src/eval.py` calls the model on one frame at a time without carrying the hidden state, so each rollout step starts from a zero hidden state. This likely contributes to the large 10/60-frame error.
+- **Baseline rollouts start at frame 0:** Frame-0 velocity is set to zero by the parser and the opening frames are pre-game, so copy-last and constant-velocity produce identical, near-zero errors. Rollouts should start from in-game frames.
+- **Missing-port padding width:** `src/parser.py` pads a missing port's state with 11 values while real states have 12, which would fail when building the frame array.
+
 ## Reproducibility
 
 Use deterministic replay sampling and replay-name hashing for split assignment. Save checkpoints in `runs/`, retain configuration with each experiment, and never commit raw replay or training artifacts.
