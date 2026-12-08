@@ -315,6 +315,18 @@ Same data and stable recipe as the 14K runs above, but with 60-step rollouts (`-
 - **Negative — transformer:** With the same data and recipe, the causal transformer beats the baselines but trails the GRU badly in open loop. It is 50% worse at 10f and 69% worse at 60f, with 60-frame action accuracy 0.409 vs 0.587. Percent and stocks lose to the baseline at 60f. Its validation loss (1.51) is also higher than the GRU's.
 - **Improvement — transformer, 1 frame:** Its 1-frame error is 20% lower than the GRU's. As with hidden 512 and teacher-weight 10, gains at one step do not carry over to long rollouts. The GRU stays the main architecture; a 60-step transformer run is in progress to give the reference a fair shot.
 
+**Transformer with 60-step rollouts (14K replays; original test, 20K test in parentheses):**
+
+| Run | 1f | 10f | 60f | action acc 60f | fields beating best baseline at 60f |
+|---|---|---|---|---|---|
+| GRU roll60, teacher-weight 1 | 0.95 (1.11) | **3.51** (4.10) | **17.36** (19.52) | **0.663** | 11 of 12 |
+| GRU roll60, teacher-weight 3 | 0.62 (0.78) | 3.63 (4.20) | 17.89 (20.09) | 0.641 | 12 of 12 |
+| Transformer roll30 | **0.35** (**0.50**) | 7.09 (7.29) | 36.66 (37.23) | 0.409 | 10 of 12 |
+| **Transformer roll60** | 0.41 (0.56) | 3.75 (**3.97**) | 18.53 (**18.83**) | 0.642 | **12 of 12** |
+
+- **Improvement — transformer catches up:** With 60-step rollouts, the transformer goes from far behind (36.66 at 60f) to level with the GRU. On the larger 20K test set it is the best model at every horizon: 0.56 / 3.97 / 18.83, against 0.78 / 4.20 / 20.09 for GRU teacher-weight 3. It keeps the transformer's low 1-frame error without extra one-step weight, and every field beats the best baseline at 60f (stocks +27%). Its 30-step result was limited by training horizon, not architecture.
+- **Mixed — test sets disagree:** On the original 78 replays, the GRU (teacher-weight 1) still leads at 10 and 60f by 7%. The 20K set (1,477 replays, 29,540 rollouts) is the more reliable of the two, so the transformer is now the preferred architecture. A transformer roll60 run with `--input-next` is training on the full dataset.
+
 **Full dataset:** All 221,941 files in the public dataset are downloaded and parsed. The source stores most games several times (only about 94K distinct replay names), and Slippi <2.0 replays are filtered out, leaving **68,074 unique eligible replays** (54,224 train / 6,805 val / 7,045 test), 4.8× the 14K set. About 1,000 distinct files share a name with another file and are dropped as collisions. The 60-step recipe is training on it (6 epochs).
 
 ## Input Timing (`--input-next`)
