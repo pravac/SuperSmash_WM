@@ -79,13 +79,16 @@ def masked_huber(predicted: torch.Tensor, target: torch.Tensor, mask: torch.Tens
 
 def sequence_loss(model, batch, device, mean, std, delta_scale, kinematic: bool, rollout_steps: int,
                   rollout_weight: float, max_speed: float | None = None, rollout_huber: bool = False,
-                  state_clamp: float | None = None, teacher_weight: float = 1.0) -> torch.Tensor:
+                  state_clamp: float | None = None, teacher_weight: float = 1.0,
+                  input_next: bool = False) -> torch.Tensor:
     """Teacher-forced loss on the window, plus open-loop rollout loss on its last `rollout_steps` frames.
 
     With rollout_steps=0 this is exactly the original objective: MSE on (scaled) state changes plus
     cross entropy on the next action state. With max_speed set, teleport frames are left out of the
     state loss; in the rollout, every step after a teleport is left out too. rollout_huber uses Huber
     instead of squared error for rollout steps, and state_clamp bounds the fed-back normalized state.
+    input_next feeds the input recorded at frame t+1 (the one that produces frame t+1) instead of
+    the input recorded at frame t; Melee applies an input within the frame it is read.
     """
     ce = nn.CrossEntropyLoss(ignore_index=-1)
     state_raw = batch["state"].to(device)
@@ -93,7 +96,7 @@ def sequence_loss(model, batch, device, mean, std, delta_scale, kinematic: bool,
     smooth = smooth_frames(state_raw, next_state_raw, max_speed)
     state = (state_raw - mean) / std
     next_state = (next_state_raw - mean) / std
-    controller = batch["input"].to(device)
+    controller = batch["next_input" if input_next else "input"].to(device)
     action = batch["action"].to(device)
     next_action = batch["next_action"].to(device).long()
     ids = {"character": batch["character"].to(device), "stage": batch["stage"].to(device)}
@@ -162,6 +165,8 @@ def main() -> None:
                         help="Clamp the fed-back normalized state to +/- this many std during rollout training")
     parser.add_argument("--lr-schedule", choices=("constant", "cosine"), default="constant",
                         help="cosine: linear warmup over the first 2%% of steps, then cosine decay to 5%%")
+    parser.add_argument("--input-next", action="store_true",
+                        help="Feed the input that produces the predicted frame (recorded at t+1) instead of the one at t")
     parser.add_argument("--max-speed", type=float,
                         help="Leave frames where a player moves farther than this (respawn teleports) out of the state loss")
     args = parser.parse_args()
@@ -201,14 +206,14 @@ def main() -> None:
         raise SystemExit(f"Action state {largest_action} does not fit --action-classes {args.action_classes}")
     model_config = {"core": args.core, "embed": args.embed, "hidden_size": args.hidden_size,
                     "action_classes": args.action_classes}
-    target_config = {"delta_norm": args.delta_norm, "kinematic": args.kinematic}
+    target_config = {"delta_norm": args.delta_norm, "kinematic": args.kinematic, "input_next": args.input_next}
     model = MeleeWorldModel(**model_config).to(device)
     print(json.dumps({"model_config": model_config, "target_config": target_config,
                       "parameters": sum(p.numel() for p in model.parameters())}), flush=True)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
     loss_args = (device, mean, std, delta_scale, args.kinematic, args.rollout_steps, args.rollout_weight,
                  args.max_speed, args.rollout_huber, args.state_clamp,
-                 args.teacher_weight)
+                 args.teacher_weight, args.input_next)
 
     total_steps = args.epochs * min(len(train_loader), args.max_batches or len(train_loader))
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: lr_factor(step, total_steps, args.lr_schedule))
