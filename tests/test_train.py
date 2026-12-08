@@ -86,3 +86,28 @@ def test_huber_is_linear_for_large_errors():
     mask = torch.ones(1, 1, dtype=torch.bool)
     assert masked_huber(predicted, target, mask) == 99.5
     assert masked_mse(predicted, target, mask) == 10000.0
+
+
+def test_input_next_feeds_the_following_frames_input():
+    import torch
+    from src.model import MeleeWorldModel
+    from src.train import sequence_loss
+
+    seen = []
+
+    class Recorder(MeleeWorldModel):
+        def forward(self, state, controller, *args, **kwargs):
+            seen.append(controller.clone())
+            return super().forward(state, controller, *args, **kwargs)
+
+    model = Recorder(hidden_size=8, action_classes=16, embed=True)
+    batch = {
+        "state": torch.zeros(1, 4, 2, 12), "next_state": torch.zeros(1, 4, 2, 12),
+        "action": torch.zeros(1, 4, 2, dtype=torch.long), "next_action": torch.zeros(1, 4, 2, dtype=torch.long),
+        "input": torch.zeros(1, 4, 2, 12), "next_input": torch.ones(1, 4, 2, 12),
+        "character": torch.zeros(1, 2, dtype=torch.long), "stage": torch.zeros(1, 1, dtype=torch.long),
+    }
+    args = (torch.device("cpu"), torch.zeros(12), torch.ones(12), torch.ones(12), False, 0, 1.0)
+    sequence_loss(model, batch, *args, input_next=False)
+    sequence_loss(model, batch, *args, input_next=True)
+    assert seen[0].sum() == 0 and seen[1].min() == 1

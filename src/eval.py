@@ -87,11 +87,13 @@ def start_frames(length: int, context: int, horizon: int, starts_per_replay: int
 def model_rollout(model, replay: dict[str, np.ndarray], starts: np.ndarray, device: torch.device,
                   mean: torch.Tensor, std: torch.Tensor, context: int,
                   horizons: tuple[int, ...], delta_scale: torch.Tensor | None = None,
-                  kinematic: bool = False) -> dict[int, tuple[np.ndarray, np.ndarray]]:
+                  kinematic: bool = False, input_next: bool = False) -> dict[int, tuple[np.ndarray, np.ndarray]]:
     """Return {horizon: (predicted_state [B,2,12], predicted_action [B,2])}, batched over starts.
 
     Burn-in uses real states and action states. The rollout then feeds back the model's own
     predicted state and predicted action state, with the real recorded controller inputs.
+    With input_next, the input fed alongside frame t is the one recorded at frame t+1 (the input
+    that produces the predicted frame); otherwise it is the input recorded at frame t.
     """
     state = torch.from_numpy(replay["state"]).float().to(device)
     controller = torch.from_numpy(replay["input"]).float().to(device)
@@ -99,6 +101,7 @@ def model_rollout(model, replay: dict[str, np.ndarray], starts: np.ndarray, devi
     mean, std = mean.to(device), std.to(device)
     scale = delta_scale.to(device) if delta_scale is not None else torch.ones_like(std)
     starts_t = torch.from_numpy(starts).to(device)
+    offset = 1 if input_next else 0
     batch = len(starts)
     ids = {
         "character": torch.from_numpy(replay["character"].astype(np.int64)).to(device).expand(batch, 2),
@@ -110,13 +113,13 @@ def model_rollout(model, replay: dict[str, np.ndarray], starts: np.ndarray, devi
         offsets = torch.arange(-context, 0, device=device)
         index = starts_t[:, None] + offsets[None, :]  # [B, context]
         burn_state = (state[index] - mean) / std
-        hidden = model(burn_state, controller[index], action=action[index], **ids)["hidden"]
+        hidden = model(burn_state, controller[index + offset], action=action[index], **ids)["hidden"]
 
     current = (state[starts_t][:, None] - mean) / std  # [B, 1, 2, 12], normalized
     current_action = action[starts_t][:, None]  # [B, 1, 2]
     outputs = {}
     for step in range(1, max(horizons) + 1):
-        controller_t = controller[starts_t + step - 1][:, None]
+        controller_t = controller[starts_t + step - 1 + offset][:, None]
         output = model(current, controller_t, hidden, action=current_action, **ids)
         hidden = output["hidden"]
         current = step_state(current, output["state_delta"], mean, std, scale, kinematic)
@@ -129,7 +132,7 @@ def model_rollout(model, replay: dict[str, np.ndarray], starts: np.ndarray, devi
 
 def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor, std: torch.Tensor,
              context: int = 60, starts_per_replay: int = 20, horizons: tuple[int, ...] = (1, 10, 60),
-             delta_scale: torch.Tensor | None = None, kinematic: bool = False) -> dict:
+             delta_scale: torch.Tensor | None = None, kinematic: bool = False, input_next: bool = False) -> dict:
     model.eval()
     names = ("model", "copy_last", "constant_velocity")
     position = {name: {h: [] for h in horizons} for name in names}
@@ -152,7 +155,8 @@ def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor,
             continue
         rollouts += len(starts)
 
-        predicted = model_rollout(model, replay, starts, device, mean, std, context, curve_steps, delta_scale, kinematic)
+        predicted = model_rollout(model, replay, starts, device, mean, std, context, curve_steps, delta_scale, kinematic,
+                                  input_next)
         initial = replay["state"][starts]
         baselines = {
             "copy_last": baseline_rollout(initial, None, copy_last, curve_steps),
@@ -290,7 +294,8 @@ def main() -> None:
 
     files = discover_split_files(args.processed, args.split)[: args.max_replays]
     summary = evaluate(model, files, device, mean, std, args.context, args.starts_per_replay,
-                       delta_scale=delta_scale, kinematic=target_config["kinematic"])
+                       delta_scale=delta_scale, kinematic=target_config["kinematic"],
+                       input_next=target_config.get("input_next", False))
     summary["checkpoint"] = str(args.checkpoint)
     summary["checkpoint_epoch"] = checkpoint.get("epoch")
     summary["model_config"] = checkpoint.get("model_config", {})
