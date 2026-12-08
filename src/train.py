@@ -79,7 +79,7 @@ def masked_huber(predicted: torch.Tensor, target: torch.Tensor, mask: torch.Tens
 
 def sequence_loss(model, batch, device, mean, std, delta_scale, kinematic: bool, rollout_steps: int,
                   rollout_weight: float, max_speed: float | None = None, rollout_huber: bool = False,
-                  state_clamp: float | None = None) -> torch.Tensor:
+                  state_clamp: float | None = None, teacher_weight: float = 1.0) -> torch.Tensor:
     """Teacher-forced loss on the window, plus open-loop rollout loss on its last `rollout_steps` frames.
 
     With rollout_steps=0 this is exactly the original objective: MSE on (scaled) state changes plus
@@ -104,8 +104,8 @@ def sequence_loss(model, batch, device, mean, std, delta_scale, kinematic: bool,
     context = state.shape[1] - rollout_steps
     output = model(state[:, :context], controller[:, :context], action=action[:, :context], **ids)
     predicted = step_state(state[:, :context], output["state_delta"], mean, std, delta_scale, kinematic)
-    loss = masked_mse((predicted - state[:, :context]) / delta_scale,
-                      (next_state[:, :context] - state[:, :context]) / delta_scale, smooth[:, :context])
+    loss = teacher_weight * masked_mse((predicted - state[:, :context]) / delta_scale,
+                                       (next_state[:, :context] - state[:, :context]) / delta_scale, smooth[:, :context])
     loss = loss + action_loss(output["action_logits"], next_action[:, :context])
     if rollout_steps == 0:
         return loss
@@ -156,6 +156,8 @@ def main() -> None:
     parser.add_argument("--rollout-weight", type=float, default=1.0)
     parser.add_argument("--grad-clip", type=float, help="Clip gradient norm to this value")
     parser.add_argument("--rollout-huber", action="store_true", help="Huber instead of MSE on rollout steps")
+    parser.add_argument("--teacher-weight", type=float, default=1.0,
+                        help="Weight of the one-step (teacher-forced) state loss relative to action and rollout losses")
     parser.add_argument("--state-clamp", type=float,
                         help="Clamp the fed-back normalized state to +/- this many std during rollout training")
     parser.add_argument("--lr-schedule", choices=("constant", "cosine"), default="constant",
@@ -205,7 +207,8 @@ def main() -> None:
                       "parameters": sum(p.numel() for p in model.parameters())}), flush=True)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
     loss_args = (device, mean, std, delta_scale, args.kinematic, args.rollout_steps, args.rollout_weight,
-                 args.max_speed, args.rollout_huber, args.state_clamp)
+                 args.max_speed, args.rollout_huber, args.state_clamp,
+                 args.teacher_weight)
 
     total_steps = args.epochs * min(len(train_loader), args.max_batches or len(train_loader))
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: lr_factor(step, total_steps, args.lr_schedule))
