@@ -117,6 +117,7 @@ def main() -> None:
     parser.add_argument("--delta-norm", action="store_true",
                         help="Scale each state-delta target by its own std so every field weighs equally in the loss")
     parser.add_argument("--core", choices=("gru", "transformer"), default="gru")
+    parser.add_argument("--hidden-size", type=int, default=256)
     parser.add_argument("--embed", action="store_true",
                         help="Give the model learned embeddings of action state, character, and stage")
     parser.add_argument("--seed", type=int, default=7)
@@ -156,7 +157,7 @@ def main() -> None:
     train_loader = DataLoader(SequenceDataset(train_files), batch_size=args.batch_size, shuffle=True)
     val_loader = DataLoader(SequenceDataset(val_files), batch_size=args.batch_size) if val_files else None
 
-    model_config = {"core": args.core, "embed": args.embed}
+    model_config = {"core": args.core, "embed": args.embed, "hidden_size": args.hidden_size}
     target_config = {"delta_norm": args.delta_norm, "kinematic": args.kinematic}
     model = MeleeWorldModel(**model_config).to(device)
     print(json.dumps({"model_config": model_config, "target_config": target_config,
