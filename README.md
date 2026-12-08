@@ -289,6 +289,10 @@ Same data and stable recipe as the 14K runs above, but with 60-step rollouts (`-
 
 - **Trade-off — one-step weight:** At 14K replays, `--teacher-weight 10` cuts 1-frame error by 47% (0.95 → 0.50), but now costs 10–13% at 10 and 60 frames. On 688 replays the long-horizon cost was near zero. It still beats the best baseline by +57% / +54% at 10/60f. A middle setting (`--teacher-weight 3`) is running.
 - **Negative — wider GRU:** Hidden 512 (vs 256) reaches lower validation loss (1.19) and the best 1-frame error so far (0.38). However, it rolls out 7–15% worse at 10 and 60 frames, so a lower teacher-forced loss does not mean better open-loop prediction. Width is not the bottleneck at this data size.
+- **Improvement — first model to match constant-velocity at 1 frame:** roll30 + mask with `--teacher-weight 10` and 16 epochs reaches 1-frame error 0.30 (0.46 on the 20K test), tying the best baseline. It is also the first model to beat the best baseline on all 12 fields at 60 frames; stocks turns positive (+9%). Validation loss was still falling at epoch 16.
+- **Negative — 16 epochs:** That model's 10- and 60-frame error (4.80 / 23.27) is 2–7% worse than the 8-epoch roll30 model without the extra weight, and 60-frame action accuracy drops to 0.552. The extra epochs went to one-step accuracy, not rollouts.
+
+**Full dataset:** All 221,941 files in the public dataset are downloaded and parsed. The source stores most games several times (only about 94K distinct replay names), and Slippi <2.0 replays are filtered out, leaving **68,074 unique eligible replays** (54,224 train / 6,805 val / 7,045 test), 4.8× the 14K set. About 1,000 distinct files share a name with another file and are dropped as collisions. The 60-step recipe is training on it (6 epochs).
 
 ## Reproducibility
 
