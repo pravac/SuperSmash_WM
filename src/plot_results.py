@@ -50,7 +50,10 @@ def plot(runs: list[tuple[str, dict]], output: Path, title: str) -> None:
                 markeredgecolor="white", markeredgewidth=2, zorder=3)
         ends.append([values[-1], label])
 
-    # Direct labels at the line ends, nudged apart so they never overlap.
+    # Direct labels at the line ends (only for up to 4 lines; beyond that the legend carries identity),
+    # nudged apart so they never overlap.
+    if len(series) > 4:
+        ends = []
     ends.sort()
     low, high = ax.get_ylim()
     gap = (high - low) * 0.045
@@ -73,7 +76,7 @@ def plot(runs: list[tuple[str, dict]], output: Path, title: str) -> None:
     for spine in ("left", "bottom"):
         ax.spines[spine].set_color(GRID)
     ax.legend(frameon=False, loc="upper left", fontsize=9, labelcolor=TEXT_PRIMARY)
-    fig.subplots_adjust(right=0.78)
+    fig.subplots_adjust(right=0.78 if ends else 0.95)
     output.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output)
     plt.close(fig)

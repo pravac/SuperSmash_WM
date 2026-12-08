@@ -180,6 +180,41 @@ All four runs: embeddings, delta-norm, kinematic, gradient-norm clip 1.0, 20 epo
 - **Negative — transformer + rollout:** The transformer did not benefit from rollout training (60f: 163 vs 37 for the GRU). Likely cause: it learns absolute positions within the window. Training rollouts always occupy positions 110–119, while evaluation rollouts occupy 60–119, so most evaluated positions were never trained open-loop.
 - **Next:** Longer rollout training for the GRU (30–60 steps). A robust loss or masking of respawn frames for 1-frame accuracy. Randomized rollout start positions for the transformer.
 
+## Teleport Mask, Longer Rollouts, and Event Breakdown
+
+**Teleport mask (`--max-speed 20`):** 99.9% of frames move under 12 units. Respawns teleport a character 200–300 units in one frame (about 0.03% of frames), and in squared error those frames dominate the velocity loss. The mask leaves those frames out of the state loss. In rollout training it also leaves out every later step of that rollout. Evaluation is unchanged and still includes respawns.
+
+**Event breakdown and error curve:** `eval.json` now holds position error for every horizon 1–60 (`position_error_curve`). It also holds position error grouped by event in each test window (`events`): hit (percent rose), landing (airborne 1→0), ledge grab (action state 252), respawn (teleport >20 units), or none. `python -m src.compare --events` prints the tables. `python -m src.plot_results` draws error vs horizon; the current figure is `docs/error_vs_horizon.png`.
+
+All runs: GRU, embeddings, delta-norm, kinematic, gradient clip 1.0, 20 epochs.
+
+| Run | 1f | 10f | 60f | vs best baseline 10/60 | action acc 60f | fields beating best baseline at 60f |
+|---|---|---|---|---|---|---|
+| Best baseline | 0.30 | 9.22 | 41.48 | | 0.055 (copy-last) | |
+| roll10 | 1.63 | 7.26 | 36.82 | +21% / +11% | 0.221 | 7 of 12 |
+| roll10 + mask | 0.94 | 6.42 | 36.02 | +30% / +13% | 0.265 | 8 of 12 |
+| roll30 | 2.23 | 6.60 | **26.89** | +28% / **+35%** | 0.321 | 8 of 12 |
+| **roll30 + mask** | 1.49 | **6.12** | 28.62 | **+34%** / +31% | **0.355** | **9 of 12** |
+
+Position error at 10 frames by event (uplift vs best baseline):
+
+| Run | hit | landing | ledge grab | respawn | none |
+|---|---|---|---|---|---|
+| roll10 | +11% | +34% | +25% | +35% | +10% |
+| roll30 | +20% | +36% | +27% | +58% | +17% |
+| roll30 + mask | +23% | +39% | +32% | +2% | +34% |
+
+- **Improvement — mask:** Leaving teleports out cuts 1-frame error by 42% and 10-frame error by 12% at 10 rollout steps. It also makes long rollout training stable: a 60-step run without the mask swung between losses of about 85 and 31,000 and was stopped (`runs/gru_kin_roll60_unstable/`).
+- **Improvement — 30-step rollouts:** 60-frame position error drops to 26.9 (+35% vs best baseline, +61% vs reference GRU). With the mask, 60-frame action accuracy reaches 0.355 (6.5× copy-last). Nine of 12 fields beat the best baseline at 60 frames: x +34%, y +23%, vertical velocity +29%, shield +35%, facing +4%, jumps left +31%, hitstun +10%, action frame +33%, airborne +30%.
+- **Improvement — events:** At 10 and 60 frames, every 30-step model beats the best baseline in every event group. The largest gains are landings (+36–39% at 10f) and ledge grabs (+27–32%).
+- **Trade-off — respawns:** The unmasked model learned respawns (+58% at 10f, +75% at 60f) because it is trained on them. The masked model is better everywhere else but no better than baselines on respawns.
+- **Negative:** 1-frame position error still loses to constant-velocity in every run (best 0.94 vs 0.30). At 60 frames, percent (−37%), stocks (−18%), and horizontal velocity (−3%) still lose. Best epochs are 18–19 of 20, so the models are not converged.
+- **Negative — old replay format:** The 49 empty replays were Slippi 1.x files, which lack jumps, hitstun, and airborne. The parser now rejects replays before 2.0 explicitly and never saves empty files. The original 688-file processed set is left unchanged so results stay comparable.
+
+## Scaling Up
+
+The Hugging Face dataset has 221,943 replays, not the ~95K the brief estimated. Downloads (`--workers`, written straight to their final path) and parsing (`--workers`, process pool) now run in parallel. The parser records filtered replays in `_filtered.txt` so reruns skip them. Splits are computed from filenames and replays load in parallel threads, so a 20K-replay set loads quickly. The 20K-replay set is parsed into `data/processed/replays_20k/` and kept separate from the original set.
+
 ## Reproducibility
 
 Use deterministic replay sampling and replay-name hashing for split assignment. Save checkpoints in `runs/`, retain configuration with each experiment, and never commit raw replay or training artifacts.
