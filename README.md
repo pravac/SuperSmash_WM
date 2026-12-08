@@ -278,6 +278,18 @@ Same data and stable recipe as the 14K runs above, but with 60-step rollouts (`-
 - **Negative — 1 frame:** 1-frame error doubles (0.44 → 0.95), and it is now 3× worse than constant velocity. Longer rollouts trade one-step accuracy for stability. `--teacher-weight 10` previously recovered one-step error at no long-horizon cost; the 14K run with it is in progress.
 - **Negative:** Stocks still lose at 60f (−3%), and respawns stay near baseline (+4–8%) because the mask excludes them from the rollout loss.
 
+**Follow-ups on 14K replays (original test set; 20K test set in parentheses):**
+
+| Run | 1f | 10f | 60f | action acc 60f |
+|---|---|---|---|---|
+| roll60 + mask (best) | 0.95 (1.11) | **3.51 (4.10)** | **17.36 (19.52)** | **0.663** |
+| roll60 + mask, `--teacher-weight 10` | 0.50 (0.66) | 3.96 (4.53) | 18.98 (20.91) | 0.628 |
+| roll30 + mask, hidden 256 | 0.44 (0.60) | 4.72 (5.37) | 21.72 (24.83) | 0.587 |
+| roll30 + mask, hidden 512 | **0.38 (0.54)** | 5.42 (6.06) | 23.27 (25.44) | 0.566 |
+
+- **Trade-off — one-step weight:** At 14K replays, `--teacher-weight 10` cuts 1-frame error by 47% (0.95 → 0.50), but now costs 10–13% at 10 and 60 frames. On 688 replays the long-horizon cost was near zero. It still beats the best baseline by +57% / +54% at 10/60f. A middle setting (`--teacher-weight 3`) is running.
+- **Negative — wider GRU:** Hidden 512 (vs 256) reaches lower validation loss (1.19) and the best 1-frame error so far (0.38). However, it rolls out 7–15% worse at 10 and 60 frames, so a lower teacher-forced loss does not mean better open-loop prediction. Width is not the bottleneck at this data size.
+
 ## Reproducibility
 
 Use deterministic replay sampling and replay-name hashing for split assignment. Save checkpoints in `runs/`, retain configuration with each experiment, and never commit raw replay or training artifacts.
