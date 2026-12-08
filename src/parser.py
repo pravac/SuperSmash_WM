@@ -63,7 +63,7 @@ def parse_replay(path: str | Path) -> dict[str, np.ndarray] | None:
         for port_index in port_indexes:
             port = frame.ports[port_index]
             if port is None:
-                frame_states.append(np.full(11, np.nan, dtype=np.float32))
+                frame_states.append(np.full(12, np.nan, dtype=np.float32))
                 frame_actions.append(-1)
                 frame_inputs.append(np.full(11, np.nan, dtype=np.float32))
                 continue
@@ -106,7 +106,7 @@ def parse_replay(path: str | Path) -> dict[str, np.ndarray] | None:
     state[:, :, 2:4] = velocity
 
     # Frames missing either player are not training samples.
-    valid = np.all(np.isfinite(state[:, :, :11]), axis=(1, 2))
+    valid = np.all(np.isfinite(state), axis=(1, 2))
     state = state[valid]
     action = action[valid]
     controller = controller[valid]

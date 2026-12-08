@@ -1,4 +1,10 @@
-"""Open-loop rollout evaluation against copy and constant-velocity baselines."""
+"""Open-loop rollout evaluation against copy and constant-velocity baselines.
+
+Rollouts start from in-game frames (after the entry countdown). The GRU first
+reads `context` real frames to build its hidden state, then predicts open-loop
+for up to max(horizons) frames, feeding its own predicted state back in while
+using the recorded controller inputs. Baselines start from the same frames.
+"""
 
 from __future__ import annotations
 
@@ -13,42 +19,93 @@ from src.baselines import constant_velocity, copy_last, position_error, rollout 
 from src.dataset import discover_split_files
 from src.model import MeleeWorldModel
 
+GAME_START_FRAME = 123  # Melee replays include ~123 frames of frozen entry countdown.
 
-def rollout(model, replay: dict[str, np.ndarray], checkpoint: Path, device: torch.device,
-            mean: torch.Tensor, std: torch.Tensor, horizons=(1, 10, 60)) -> dict:
-    state = replay["state"]
-    controller = replay["input"]
-    action = replay["action"]
 
-    current = torch.from_numpy(state[0:1].copy()).float().unsqueeze(0).to(device)
-    predicted_actions = []
-    position_errors = {h: [] for h in horizons}
-    action_errors = {h: [] for h in horizons}
+def start_frames(length: int, context: int, horizon: int, starts_per_replay: int) -> np.ndarray:
+    """Evenly spaced in-game rollout starts with room for context and horizon."""
+    first = max(GAME_START_FRAME, context)
+    last = length - 1 - horizon
+    if last < first:
+        return np.zeros(0, dtype=np.int64)
+    return np.unique(np.linspace(first, last, starts_per_replay).astype(np.int64))
 
+
+@torch.no_grad()
+def model_rollout(model, replay: dict[str, np.ndarray], starts: np.ndarray, device: torch.device,
+                  mean: torch.Tensor, std: torch.Tensor, context: int,
+                  horizons: tuple[int, ...]) -> dict[int, tuple[np.ndarray, np.ndarray]]:
+    """Return {horizon: (predicted_state [B,2,12], predicted_action [B,2])}, batched over starts."""
+    state = torch.from_numpy(replay["state"]).float().to(device)
+    controller = torch.from_numpy(replay["input"]).float().to(device)
+    mean, std = mean.to(device), std.to(device)
+    starts_t = torch.from_numpy(starts).to(device)
+
+    hidden = None
+    if context > 0:
+        offsets = torch.arange(-context, 0, device=device)
+        index = starts_t[:, None] + offsets[None, :]  # [B, context]
+        burn_state = (state[index] - mean) / std
+        hidden = model(burn_state, controller[index])["hidden"]
+
+    current = (state[starts_t][:, None] - mean) / std  # [B, 1, 2, 12], normalized
+    outputs = {}
+    for step in range(1, max(horizons) + 1):
+        controller_t = controller[starts_t + step - 1][:, None]
+        output = model(current, controller_t, hidden)
+        hidden = output["hidden"]
+        current = current + output["state_delta"]
+        if step in horizons:
+            denormalized = (current * std + mean)[:, 0].cpu().numpy()
+            action = output["action_logits"][:, 0].argmax(dim=-1).cpu().numpy()
+            outputs[step] = (denormalized, action)
+    return outputs
+
+
+def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor, std: torch.Tensor,
+             context: int = 60, starts_per_replay: int = 20, horizons: tuple[int, ...] = (1, 10, 60)) -> dict:
     model.eval()
-    with torch.no_grad():
-        for horizon in range(1, max(horizons) + 1):
-            if horizon >= len(state):
-                break
-            controller_t = torch.from_numpy(controller[horizon - 1:horizon].copy()).float().unsqueeze(0).to(device)
-            normalized = (current - mean.to(device)) / std.to(device)
-            output = model(normalized, controller_t)
-            predicted_delta = output["state_delta"]
-            next_normalized = normalized + predicted_delta
-            current = next_normalized * std.to(device) + mean.to(device)
+    names = ("model", "copy_last", "constant_velocity")
+    position = {name: {h: [] for h in horizons} for name in names}
+    action_accuracy = {name: {h: [] for h in horizons} for name in ("model", "copy_last")}
+    rollouts = 0
 
-            if horizon in horizons:
-                target = torch.from_numpy(state[horizon:horizon + 1]).float().to(device)
-                position_errors[horizon].append(position_error(current.cpu().numpy(), target.cpu().numpy()))
-                logits = output["action_logits"][0, -1]
-                predicted_actions.append(logits.argmax(dim=-1).cpu().numpy())
-                target_actions = action[horizon]
-                action_errors[horizon].append(float((predicted_actions[-1] == target_actions).mean()))
+    for path in files:
+        with np.load(path, allow_pickle=False) as data:
+            replay = {key: data[key].copy() for key in ("state", "input", "action")}
+        starts = start_frames(len(replay["state"]), context, max(horizons), starts_per_replay)
+        if len(starts) == 0:
+            continue
+        rollouts += len(starts)
 
-    return {
-        "position_error": {str(h): float(np.mean(v)) if v else None for h, v in position_errors.items()},
-        "action_accuracy": {str(h): float(np.mean(v)) if v else None for h, v in action_errors.items()},
+        predicted = model_rollout(model, replay, starts, device, mean, std, context, horizons)
+        initial = replay["state"][starts]
+        baselines = {
+            "copy_last": baseline_rollout(initial, None, copy_last, horizons),
+            "constant_velocity": baseline_rollout(initial, None, constant_velocity, horizons),
+        }
+        for h in horizons:
+            target = replay["state"][starts + h]
+            target_action = replay["action"][starts + h]
+            position["model"][h].append(position_error(predicted[h][0], target))
+            for name, outputs in baselines.items():
+                position[name][h].append(position_error(outputs[h], target))
+            action_accuracy["model"][h].append(float((predicted[h][1] == target_action).mean()))
+            action_accuracy["copy_last"][h].append(float((replay["action"][starts] == target_action).mean()))
+
+    def mean_of(values):
+        return float(np.mean(values)) if values else None
+
+    summary = {
+        "replays": len(files),
+        "rollouts": rollouts,
+        "context_frames": context,
     }
+    for name in names:
+        summary[name] = {"position_error": {str(h): mean_of(position[name][h]) for h in horizons}}
+        if name in action_accuracy:
+            summary[name]["action_accuracy"] = {str(h): mean_of(action_accuracy[name][h]) for h in horizons}
+    return summary
 
 
 def main() -> None:
@@ -56,6 +113,10 @@ def main() -> None:
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--processed", type=Path, default=Path("data/processed/replays"))
     parser.add_argument("--runs", type=Path, default=Path("runs/gru_v1"))
+    parser.add_argument("--split", default="test")
+    parser.add_argument("--max-replays", type=int)
+    parser.add_argument("--context", type=int, default=60)
+    parser.add_argument("--starts-per-replay", type=int, default=20)
     args = parser.parse_args()
 
     stats = json.loads((args.runs / "stats.json").read_text())
@@ -67,37 +128,11 @@ def main() -> None:
     checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=True)
     model.load_state_dict(checkpoint["model"])
 
-    test_files = discover_split_files(args.processed, "test")
-    results = []
-    for path in test_files[:20]:
-        with np.load(path, allow_pickle=False) as data:
-            replay = {key: data[key].copy() for key in ("state", "input", "action")}
-        results.append(rollout(model, replay, args.checkpoint, device, mean, std))
-
-    summary = {"model": {}, "copy_last": {}, "constant_velocity": {}}
-    for metric in ("position_error", "action_accuracy"):
-        summary["model"][metric] = {}
-        horizon_keys = results[0][metric].keys() if results else ("1", "10", "60")
-        for horizon in horizon_keys:
-            values = [row[metric][horizon] for row in results if row[metric][horizon] is not None]
-            summary["model"][metric][horizon] = float(np.mean(values)) if values else None
-
-    baseline_position = {"copy_last": {h: [] for h in (1, 10, 60)}, "constant_velocity": {h: [] for h in (1, 10, 60)}}
-    for path in test_files[:20]:
-        with np.load(path, allow_pickle=False) as data:
-            state = data["state"]
-        for name, predictor in (("copy_last", copy_last), ("constant_velocity", constant_velocity)):
-            outputs = baseline_rollout(state[0:1].copy(), np.zeros((60, 2, 12)), predictor)
-            for horizon in (1, 10, 60):
-                if horizon >= len(state) or horizon not in outputs:
-                    continue
-                baseline_position[name][horizon].append(position_error(outputs[horizon], state[horizon:horizon + 1]))
-
-    for name in ("copy_last", "constant_velocity"):
-        summary[name]["position_error"] = {
-            str(h): float(np.mean(values)) if values else None
-            for h, values in baseline_position[name].items()
-        }
+    files = discover_split_files(args.processed, args.split)[: args.max_replays]
+    summary = evaluate(model, files, device, mean, std, args.context, args.starts_per_replay)
+    summary["checkpoint"] = str(args.checkpoint)
+    summary["checkpoint_epoch"] = checkpoint.get("epoch")
+    summary["split"] = args.split
 
     output = args.runs / "eval.json"
     output.write_text(json.dumps(summary, indent=2))

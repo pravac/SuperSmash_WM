@@ -12,15 +12,17 @@ from torch.utils.data import DataLoader
 
 from src.dataset import SequenceDataset, discover_split_files
 from src.model import MeleeWorldModel
+from src.normalize import compute_stats
 
 
-def save_checkpoint(path: Path, model, optimizer, epoch: int, metrics: dict) -> None:
+def save_checkpoint(path: Path, model, optimizer, epoch: int, metrics: dict, best_val: float) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save({
         "epoch": epoch,
         "model": model.state_dict(),
         "optimizer": optimizer.state_dict(),
         "metrics": metrics,
+        "best_val": best_val,
     }, path)
 
 
@@ -41,8 +43,13 @@ def main() -> None:
     if not train_files:
         raise RuntimeError("No processed training replays found")
 
+    args.runs.mkdir(parents=True, exist_ok=True)
     stats_path = args.runs / "stats.json"
+    if not stats_path.exists():
+        stats_path.write_text(json.dumps(compute_stats(train_files), indent=2))
+        print(f"Computed train-split normalization stats -> {stats_path}")
     stats = json.loads(stats_path.read_text())
+    (args.runs / "args.json").write_text(json.dumps({k: str(v) for k, v in vars(args).items()}, indent=2))
     mean = torch.tensor(stats["mean"], dtype=torch.float32)
     std = torch.tensor(stats["std"], dtype=torch.float32)
 
@@ -55,14 +62,15 @@ def main() -> None:
     ce = nn.CrossEntropyLoss(ignore_index=-1)
 
     start_epoch = 0
+    best_val = float("inf")
     if args.resume and args.resume.exists():
         checkpoint = torch.load(args.resume, map_location=device, weights_only=True)
         model.load_state_dict(checkpoint["model"])
         optimizer.load_state_dict(checkpoint["optimizer"])
         start_epoch = checkpoint["epoch"] + 1
+        best_val = checkpoint.get("best_val", checkpoint["metrics"].get("val_loss", float("inf")))
         print(f"Resumed at epoch {start_epoch}")
 
-    args.runs.mkdir(parents=True, exist_ok=True)
     for epoch in range(start_epoch, args.epochs):
         model.train()
         train_loss = 0.0
@@ -114,8 +122,13 @@ def main() -> None:
             metrics["val_loss"] = val_loss / val_batch_count
 
         print(json.dumps(metrics))
-        save_checkpoint(args.runs / "latest.pt", model, optimizer, epoch, metrics)
-        (args.runs / "metrics.jsonl").open("a").write(json.dumps(metrics) + "\n")
+        current_val = metrics.get("val_loss", metrics["train_loss"])
+        if current_val < best_val:
+            best_val = current_val
+            save_checkpoint(args.runs / "best.pt", model, optimizer, epoch, metrics, best_val)
+        save_checkpoint(args.runs / "latest.pt", model, optimizer, epoch, metrics, best_val)
+        with (args.runs / "metrics.jsonl").open("a") as handle:
+            handle.write(json.dumps(metrics) + "\n")
 
 
 if __name__ == "__main__":
