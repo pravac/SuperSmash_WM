@@ -34,11 +34,12 @@ def start_frames(length: int, context: int, horizon: int, starts_per_replay: int
 @torch.no_grad()
 def model_rollout(model, replay: dict[str, np.ndarray], starts: np.ndarray, device: torch.device,
                   mean: torch.Tensor, std: torch.Tensor, context: int,
-                  horizons: tuple[int, ...]) -> dict[int, tuple[np.ndarray, np.ndarray]]:
+                  horizons: tuple[int, ...], delta_scale: torch.Tensor | None = None) -> dict[int, tuple[np.ndarray, np.ndarray]]:
     """Return {horizon: (predicted_state [B,2,12], predicted_action [B,2])}, batched over starts."""
     state = torch.from_numpy(replay["state"]).float().to(device)
     controller = torch.from_numpy(replay["input"]).float().to(device)
     mean, std = mean.to(device), std.to(device)
+    scale = delta_scale.to(device) if delta_scale is not None else torch.ones_like(std)
     starts_t = torch.from_numpy(starts).to(device)
 
     hidden = None
@@ -54,7 +55,7 @@ def model_rollout(model, replay: dict[str, np.ndarray], starts: np.ndarray, devi
         controller_t = controller[starts_t + step - 1][:, None]
         output = model(current, controller_t, hidden)
         hidden = output["hidden"]
-        current = current + output["state_delta"]
+        current = current + output["state_delta"] * scale
         if step in horizons:
             denormalized = (current * std + mean)[:, 0].cpu().numpy()
             action = output["action_logits"][:, 0].argmax(dim=-1).cpu().numpy()
@@ -63,7 +64,8 @@ def model_rollout(model, replay: dict[str, np.ndarray], starts: np.ndarray, devi
 
 
 def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor, std: torch.Tensor,
-             context: int = 60, starts_per_replay: int = 20, horizons: tuple[int, ...] = (1, 10, 60)) -> dict:
+             context: int = 60, starts_per_replay: int = 20, horizons: tuple[int, ...] = (1, 10, 60),
+             delta_scale: torch.Tensor | None = None) -> dict:
     model.eval()
     names = ("model", "copy_last", "constant_velocity")
     position = {name: {h: [] for h in horizons} for name in names}
@@ -78,7 +80,7 @@ def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor,
             continue
         rollouts += len(starts)
 
-        predicted = model_rollout(model, replay, starts, device, mean, std, context, horizons)
+        predicted = model_rollout(model, replay, starts, device, mean, std, context, horizons, delta_scale)
         initial = replay["state"][starts]
         baselines = {
             "copy_last": baseline_rollout(initial, None, copy_last, horizons),
@@ -117,11 +119,16 @@ def main() -> None:
     parser.add_argument("--max-replays", type=int)
     parser.add_argument("--context", type=int, default=60)
     parser.add_argument("--starts-per-replay", type=int, default=20)
+    parser.add_argument("--delta-norm", action="store_true", help="Checkpoint was trained with --delta-norm")
+    parser.add_argument("--output", type=Path, help="Defaults to <runs>/eval.json")
     args = parser.parse_args()
 
     stats = json.loads((args.runs / "stats.json").read_text())
     mean = torch.tensor(stats["mean"], dtype=torch.float32)
     std = torch.tensor(stats["std"], dtype=torch.float32)
+    delta_scale = None
+    if args.delta_norm:
+        delta_scale = torch.tensor(stats["delta_std"], dtype=torch.float32)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = MeleeWorldModel().to(device)
@@ -129,12 +136,13 @@ def main() -> None:
     model.load_state_dict(checkpoint["model"])
 
     files = discover_split_files(args.processed, args.split)[: args.max_replays]
-    summary = evaluate(model, files, device, mean, std, args.context, args.starts_per_replay)
+    summary = evaluate(model, files, device, mean, std, args.context, args.starts_per_replay,
+                       delta_scale=delta_scale)
     summary["checkpoint"] = str(args.checkpoint)
     summary["checkpoint_epoch"] = checkpoint.get("epoch")
     summary["split"] = args.split
 
-    output = args.runs / "eval.json"
+    output = args.output or args.runs / "eval.json"
     output.write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary))
 

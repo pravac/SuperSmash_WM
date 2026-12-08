@@ -40,6 +40,22 @@ def compute_stats(files: list[Path]) -> dict:
     return {"mean": mean.tolist(), "std": std.tolist(), "count": int(counts.sum())}
 
 
+def compute_delta_std(files: list[Path], mean: np.ndarray, std: np.ndarray) -> list[float]:
+    """Per-field std of frame-to-frame changes in normalized units."""
+    square_sums = np.zeros(12)
+    counts = np.zeros(12)
+    for path in files:
+        with np.load(path, allow_pickle=False) as data:
+            state = (data["state"] - mean) / std
+        delta = np.diff(state, axis=0).reshape(-1, 12)
+        finite = np.isfinite(delta)
+        square_sums += np.where(finite, delta * delta, 0.0).sum(axis=0)
+        counts += finite.sum(axis=0)
+    delta_std = np.sqrt(square_sums / np.maximum(counts, 1))
+    delta_std[delta_std < 1e-6] = 1.0
+    return delta_std.tolist()
+
+
 def normalize_state(state: np.ndarray, mean: np.ndarray, std: np.ndarray) -> np.ndarray:
     return np.where(np.isfinite(state), (state - mean) / std, 0.0).astype(np.float32)
 
