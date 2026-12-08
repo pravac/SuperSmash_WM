@@ -59,3 +59,30 @@ def test_unmasked_loss_matches_plain_mse():
 
     a, b = torch.randn(2, 5, 2, 12), torch.randn(2, 5, 2, 12)
     assert torch.allclose(masked_mse(a, b, torch.ones(2, 5, dtype=torch.bool)), nn.MSELoss()(a, b))
+
+
+def test_lr_factor_warmup_and_cosine():
+    from src.train import lr_factor
+
+    assert lr_factor(5, 100, "constant") == 1.0
+    assert lr_factor(0, 1000, "cosine") < lr_factor(19, 1000, "cosine") == 1.0
+    assert abs(lr_factor(1000, 1000, "cosine") - 0.05) < 1e-9
+
+
+def test_rollout_huber_and_clamp_run():
+    ones, zeros = torch.ones(12), torch.zeros(12)
+    model = MeleeWorldModel(hidden_size=16, embed=True)
+    loss = sequence_loss(model, fake_batch(), torch.device("cpu"), zeros, ones, ones, True, 5, 1.0,
+                         20.0, True, 20.0)
+    loss.backward()
+    assert torch.isfinite(loss)
+
+
+def test_huber_is_linear_for_large_errors():
+    from src.train import masked_huber, masked_mse
+
+    predicted = torch.zeros(1, 1, 2, 12)
+    target = torch.full((1, 1, 2, 12), 100.0)
+    mask = torch.ones(1, 1, dtype=torch.bool)
+    assert masked_huber(predicted, target, mask) == 99.5
+    assert masked_mse(predicted, target, mask) == 10000.0
