@@ -31,6 +31,7 @@ def test_evaluate_smoke(tmp_path):
         assert summary["rollouts"] == 5
         for name in ("model", "copy_last", "constant_velocity"):
             assert set(summary[name]["position_error"]) == {"1", "10", "60"}
+            assert len(summary[name]["field_mae"]["10"]) == 12
 
 
 def test_uplift_sign_and_best_baseline():
@@ -46,3 +47,29 @@ def test_uplift_sign_and_best_baseline():
     result = position_uplift(summary, (1,))
     assert result["vs_copy_last"]["1"] == 50.0
     assert result["vs_best_baseline"]["1"] == -100.0
+
+
+def test_field_errors_mae_and_discrete_accuracy():
+    from src.eval import FIELDS, field_errors
+
+    target = np.zeros((2, 2, 12), dtype=np.float32)
+    target[..., FIELDS.index("facing")] = 1.0
+    target[..., FIELDS.index("stocks")] = 4.0
+    predicted = target.copy()
+    predicted[..., FIELDS.index("percent")] += 3.0
+    predicted[..., FIELDS.index("facing")] = 0.2   # right sign -> correct
+    predicted[..., FIELDS.index("stocks")] = 3.4   # rounds to 3 -> wrong
+
+    mae, accuracy = field_errors(predicted, target)
+    assert mae[FIELDS.index("percent")] == 3.0
+    assert accuracy["facing"] == 1.0
+    assert accuracy["stocks"] == 0.0
+    assert accuracy["airborne"] == 1.0
+
+
+def test_uplift_is_none_when_reference_error_is_zero():
+    from src.compare import percent
+    from src.eval import uplift
+
+    assert uplift(0.0, 1.0) is None
+    assert percent(None) == "n/a"

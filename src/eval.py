@@ -19,7 +19,24 @@ from src.baselines import constant_velocity, copy_last, position_error, rollout 
 from src.dataset import discover_split_files
 from src.model import MeleeWorldModel
 
-GAME_START_FRAME = 123  # Melee replays include ~123 frames of frozen entry countdown.
+GAME_START_FRAME = 123
+
+# State field order, matching src/parser.py.
+FIELDS = ("x", "y", "velocity_x", "velocity_y", "percent", "shield", "facing",
+          "jumps_left", "hitstun", "action_frame", "stocks", "airborne")
+# Whole-number fields, also scored by exact-match accuracy. Facing is -1/+1, so it is scored by sign.
+DISCRETE_FIELDS = ("facing", "jumps_left", "stocks", "airborne")
+
+
+def field_errors(predicted: np.ndarray, target: np.ndarray) -> tuple[np.ndarray, dict[str, float]]:
+    """Per-field mean absolute error [12], and exact-match accuracy for whole-number fields."""
+    mae = np.abs(predicted - target).mean(axis=tuple(range(predicted.ndim - 1)))
+    accuracy = {}
+    for name in DISCRETE_FIELDS:
+        index = FIELDS.index(name)
+        guess = np.sign(predicted[..., index]) if name == "facing" else np.round(predicted[..., index])
+        accuracy[name] = float((guess == target[..., index]).mean())
+    return mae, accuracy  # Melee replays include ~123 frames of frozen entry countdown.
 
 
 def start_frames(length: int, context: int, horizon: int, starts_per_replay: int) -> np.ndarray:
@@ -81,6 +98,8 @@ def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor,
     names = ("model", "copy_last", "constant_velocity")
     position = {name: {h: [] for h in horizons} for name in names}
     action_accuracy = {name: {h: [] for h in horizons} for name in ("model", "copy_last")}
+    field_mae = {name: {h: [] for h in horizons} for name in names}
+    field_accuracy = {name: {h: [] for h in horizons} for name in names}
     rollouts = 0
 
     for path in files:
@@ -100,9 +119,12 @@ def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor,
         for h in horizons:
             target = replay["state"][starts + h]
             target_action = replay["action"][starts + h]
-            position["model"][h].append(position_error(predicted[h][0], target))
-            for name, outputs in baselines.items():
-                position[name][h].append(position_error(outputs[h], target))
+            states = {"model": predicted[h][0], **{name: outputs[h] for name, outputs in baselines.items()}}
+            for name, predicted_state in states.items():
+                position[name][h].append(position_error(predicted_state, target))
+                mae, accuracy = field_errors(predicted_state, target)
+                field_mae[name][h].append(mae)
+                field_accuracy[name][h].append(accuracy)
             action_accuracy["model"][h].append(float((predicted[h][1] == target_action).mean()))
             action_accuracy["copy_last"][h].append(float((replay["action"][starts] == target_action).mean()))
 
@@ -118,8 +140,31 @@ def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor,
         summary[name] = {"position_error": {str(h): mean_of(position[name][h]) for h in horizons}}
         if name in action_accuracy:
             summary[name]["action_accuracy"] = {str(h): mean_of(action_accuracy[name][h]) for h in horizons}
+        summary[name]["field_mae"] = {
+            str(h): dict(zip(FIELDS, np.mean(field_mae[name][h], axis=0).tolist())) if field_mae[name][h] else None
+            for h in horizons
+        }
+        summary[name]["field_accuracy"] = {
+            str(h): {f: mean_of([row[f] for row in field_accuracy[name][h]]) for f in DISCRETE_FIELDS}
+            for h in horizons
+        }
     summary["uplift"] = position_uplift(summary, horizons)
+    summary["field_uplift_vs_best_baseline"] = field_uplift(summary, horizons)
     return summary
+
+
+def field_uplift(summary: dict, horizons: tuple[int, ...]) -> dict:
+    """Per-field MAE uplift of the model versus the better baseline for that field and horizon."""
+    result = {}
+    for h in map(str, horizons):
+        if summary["model"]["field_mae"][h] is None:
+            result[h] = None
+            continue
+        result[h] = {}
+        for field in FIELDS:
+            best = min(summary[b]["field_mae"][h][field] for b in ("copy_last", "constant_velocity"))
+            result[h][field] = uplift(best, summary["model"]["field_mae"][h][field])
+    return result
 
 
 def uplift(reference: float | None, candidate: float | None) -> float | None:
