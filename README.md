@@ -317,6 +317,23 @@ Same data and stable recipe as the 14K runs above, but with 60-step rollouts (`-
 
 **Full dataset:** All 221,941 files in the public dataset are downloaded and parsed. The source stores most games several times (only about 94K distinct replay names), and Slippi <2.0 replays are filtered out, leaving **68,074 unique eligible replays** (54,224 train / 6,805 val / 7,045 test), 4.8× the 14K set. About 1,000 distinct files share a name with another file and are dropped as collisions. The 60-step recipe is training on it (6 epochs).
 
+## Toward RL: Player Policy
+
+**Goal:** practice model-based reinforcement learning. From one player's point of view, the opponent is part of the environment. The world model plus a model of the opponent's behavior is a simulator of that player's world, and an agent can learn by imagining games inside it (Dreamer-style). Plan:
+
+1. **Player policy (behavior cloning).** Predict a player's next controller input from the game so far. This serves as the opponent inside the simulator and as the agent's starting point, so RL does not start from random button mashing.
+2. **Reward** from predicted states: damage dealt minus damage taken, plus a large bonus or penalty per stock.
+3. **RL in imagination:** start from real replay moments, let the agent act for about 60 frames inside the world model against the policy opponent, and train it with actor-critic.
+4. **Check transfer** in real Melee (Dolphin) against CPUs.
+
+**Risk:** an RL agent exploits simulator errors, and the world model's weakest fields are the reward signals. Percent and stocks beat baseline by only about 11%, and respawns are barely modelled. Imagination windows stay short and restart from real states.
+
+**Step 1 (`src/policy.py`, `src/train_policy.py`):**
+- **Network:** a GRU over both players' state and action states, the characters and stage, and the player's own previous input. The player never sees the opponent's controller.
+- **Outputs:** 17-bin categorical per stick axis, 5-bin trigger, and seven on/off buttons.
+- **Data:** every replay is used from both players' points of view.
+- **Evaluation:** compares the most likely next input with copy-last (repeat the previous input). Copy-last is right on about 74% of frames because players hold inputs, so the policy is also scored on frames where the input actually changed (about 26% of frames). Those are the real decisions.
+
 ## Reproducibility
 
 Use deterministic replay sampling and replay-name hashing for split assignment. Save checkpoints in `runs/`, retain configuration with each experiment, and never commit raw replay or training artifacts.
