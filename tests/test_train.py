@@ -29,3 +29,33 @@ def test_sequence_loss_with_and_without_rollout_backpropagates():
                 loss.backward()
                 assert torch.isfinite(loss)
                 assert model.delta_head.weight.grad is not None
+
+
+def test_smooth_frames_flags_teleports():
+    from src.train import smooth_frames
+
+    state = torch.zeros(1, 3, 2, 12)
+    next_state = torch.zeros(1, 3, 2, 12)
+    next_state[0, 1, 0, 2] = 250.0  # player 0 teleports into frame 2
+    state[0, 2, 0, 2] = 250.0
+    mask = smooth_frames(state, next_state, max_speed=20.0)
+    assert mask.tolist() == [[True, False, False]]
+    assert smooth_frames(state, next_state, None).all()
+
+
+def test_masked_mse_ignores_masked_frames():
+    from src.train import masked_mse
+
+    predicted = torch.zeros(1, 2, 2, 12)
+    target = torch.zeros(1, 2, 2, 12)
+    target[0, 1] = 100.0
+    assert masked_mse(predicted, target, torch.tensor([[True, False]])) == 0.0
+    assert masked_mse(predicted, target, torch.tensor([[True, True]])) == 5000.0
+
+
+def test_unmasked_loss_matches_plain_mse():
+    from torch import nn
+    from src.train import masked_mse
+
+    a, b = torch.randn(2, 5, 2, 12), torch.randn(2, 5, 2, 12)
+    assert torch.allclose(masked_mse(a, b, torch.ones(2, 5, dtype=torch.bool)), nn.MSELoss()(a, b))
