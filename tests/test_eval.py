@@ -28,3 +28,18 @@ def test_evaluate_smoke(tmp_path):
     assert summary["rollouts"] == 5
     for name in ("model", "copy_last", "constant_velocity"):
         assert set(summary[name]["position_error"]) == {"1", "10", "60"}
+
+
+def test_uplift_sign_and_best_baseline():
+    from src.eval import position_uplift, uplift
+
+    assert uplift(10.0, 5.0) == 50.0
+    assert uplift(10.0, 15.0) == -50.0
+    summary = {
+        "model": {"position_error": {"1": 1.0}},
+        "copy_last": {"position_error": {"1": 2.0}},
+        "constant_velocity": {"position_error": {"1": 0.5}},
+    }
+    result = position_uplift(summary, (1,))
+    assert result["vs_copy_last"]["1"] == 50.0
+    assert result["vs_best_baseline"]["1"] == -100.0

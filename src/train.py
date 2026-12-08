@@ -6,13 +6,14 @@ import argparse
 import json
 from pathlib import Path
 
+import numpy as np
 import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
 from src.dataset import SequenceDataset, discover_split_files
 from src.model import MeleeWorldModel
-from src.normalize import compute_stats
+from src.normalize import compute_delta_std, compute_stats
 
 
 def save_checkpoint(path: Path, model, optimizer, epoch: int, metrics: dict, best_val: float) -> None:
@@ -35,6 +36,8 @@ def main() -> None:
     parser.add_argument("--learning-rate", type=float, default=1e-3)
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--max-batches", type=int)
+    parser.add_argument("--delta-norm", action="store_true",
+                        help="Scale each state-delta target by its own std so every field weighs equally in the loss")
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -49,6 +52,11 @@ def main() -> None:
         stats_path.write_text(json.dumps(compute_stats(train_files), indent=2))
         print(f"Computed train-split normalization stats -> {stats_path}")
     stats = json.loads(stats_path.read_text())
+    if args.delta_norm and "delta_std" not in stats:
+        stats["delta_std"] = compute_delta_std(train_files, np.asarray(stats["mean"]), np.asarray(stats["std"]))
+        stats_path.write_text(json.dumps(stats, indent=2))
+    # Model outputs delta / delta_scale; 1.0 reproduces the original equal-weight objective.
+    delta_scale = torch.tensor(stats["delta_std"] if args.delta_norm else [1.0] * 12, dtype=torch.float32)
     (args.runs / "args.json").write_text(json.dumps({k: str(v) for k, v in vars(args).items()}, indent=2))
     mean = torch.tensor(stats["mean"], dtype=torch.float32)
     std = torch.tensor(stats["std"], dtype=torch.float32)
@@ -83,7 +91,7 @@ def main() -> None:
             state = (state_raw - mean.to(device)) / std.to(device)
             next_state = (next_state_raw - mean.to(device)) / std.to(device)
             output = model(state, controller)
-            target_delta = next_state - state
+            target_delta = (next_state - state) / delta_scale.to(device)
             continuous_loss = mse(output["state_delta"], target_delta)
             logits = output["action_logits"]
             action_loss = ce(logits.reshape(-1, logits.shape[-1]), next_action.reshape(-1).long())
@@ -115,7 +123,7 @@ def main() -> None:
                     state = (state_raw - mean.to(device)) / std.to(device)
                     next_state = (next_state_raw - mean.to(device)) / std.to(device)
                     output = model(state, controller)
-                    val_loss += float(mse(output["state_delta"], next_state - state) + ce(
+                    val_loss += float(mse(output["state_delta"], (next_state - state) / delta_scale.to(device)) + ce(
                         output["action_logits"].reshape(-1, output["action_logits"].shape[-1]),
                         next_action.reshape(-1).long(),
                     ))
