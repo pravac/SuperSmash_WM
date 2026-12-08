@@ -107,7 +107,30 @@ def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor,
         summary[name] = {"position_error": {str(h): mean_of(position[name][h]) for h in horizons}}
         if name in action_accuracy:
             summary[name]["action_accuracy"] = {str(h): mean_of(action_accuracy[name][h]) for h in horizons}
+    summary["uplift"] = position_uplift(summary, horizons)
     return summary
+
+
+def uplift(reference: float | None, candidate: float | None) -> float | None:
+    """Percent reduction in error versus a reference; positive means the candidate is better."""
+    if reference is None or candidate is None or reference == 0:
+        return None
+    return 100.0 * (reference - candidate) / reference
+
+
+def position_uplift(summary: dict, horizons: tuple[int, ...]) -> dict:
+    """Model position-error uplift versus each baseline and versus the best baseline per horizon."""
+    model = summary["model"]["position_error"]
+    result = {}
+    for baseline in ("copy_last", "constant_velocity"):
+        reference = summary[baseline]["position_error"]
+        result[f"vs_{baseline}"] = {str(h): uplift(reference[str(h)], model[str(h)]) for h in horizons}
+    best = {
+        str(h): min(summary[b]["position_error"][str(h)] for b in ("copy_last", "constant_velocity"))
+        for h in horizons
+    }
+    result["vs_best_baseline"] = {str(h): uplift(best[str(h)], model[str(h)]) for h in horizons}
+    return result
 
 
 def main() -> None:

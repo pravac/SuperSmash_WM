@@ -58,7 +58,10 @@ tests/      small parser, dataset, baseline, and model tests
 - **Accidental large/local files:** `.gitignore` excludes replay data, virtual environments, credentials, cache, checkpoints, logs, and processed arrays.
 - **Slow training loader:** An overlapping 120-frame window dataset reopened compressed replay files for every sample and kept the process CPU-bound for over an hour. Replay arrays are now cached and 120-frame windows are strided so smoke runs complete in minutes.
 
-## Current Training Status
+## Current Training Status (Superseded)
+
+The numbers in this section were measured on entry-countdown frames and are superseded by "Retrained Baseline and Uplift" below.
+
 
 Epoch 19 completed on GPU 2. The latest checkpoint reports:
 
@@ -98,6 +101,26 @@ Fixed the three issues found in review:
 Re-running the new evaluation overwrote the old `runs/gru_v1/eval.json`; its countdown-frame numbers are kept in "Current Training Status" above.
 
 **Training bookkeeping:** `src/train.py` now saves `best.pt` by validation loss, computes train-split normalization stats when a run folder has none, and writes `args.json` so each run keeps its configuration.
+
+## Retrained Baseline and Uplift
+
+**Uplift** is the percent reduction in test position error versus a reference: positive means better. `src/eval.py` reports uplift versus copy-last, constant-velocity, and the best baseline at each horizon. `python -m src.compare --reference <eval.json> <eval.json>...` compares runs against a reference run. The reference model is the retrained equal-weight GRU (`best.pt`).
+
+**Retrained equal-weight GRU (`runs/gru_v1_equal/`):** Same settings as the original run (20 epochs, batch 32, lr 1e-3). It reproduced the lost checkpoint: best validation loss 0.855 at epoch 17, versus 0.846 at epoch 19 originally. Training takes about 30 s per epoch on one H100.
+
+**Experiment — delta-normalized targets (`--delta-norm`, `runs/gru_v1_deltanorm/`):** In normalized units, x/y position changes are 100–800× smaller than velocity changes, so the equal-weight MSE barely trains position. This flag scales each field's target change by its own standard deviation. Validation losses are not comparable across these two objectives; use the rollout metrics.
+
+| Run | 1f error | 10f error | 60f error | 1f vs ref | 10f vs ref | 60f vs ref | 1f vs best baseline | 10f vs best baseline | 60f vs best baseline |
+|---|---|---|---|---|---|---|---|---|---|
+| Equal-weight GRU, best (ref) | 1.19 | 13.07 | 69.24 | +0.0% | +0.0% | +0.0% | -299.0% | -41.8% | -66.9% |
+| Equal-weight GRU, latest | 1.20 | 12.71 | 60.51 | -0.8% | +2.8% | +12.6% | -302.2% | -37.9% | -45.9% |
+| Delta-norm GRU, best | 0.76 | 14.40 | 99.15 | +36.2% | -10.2% | -43.2% | -154.5% | -56.2% | -139.0% |
+
+Best baselines: constant-velocity at 1 and 10 frames (0.30, 9.22); copy-last at 60 frames (41.48).
+
+- **Improvement:** Delta normalization cuts 1-frame error by 36%.
+- **Negative:** Its rollouts drift faster, making 10- and 60-frame error worse. No model beats the best baseline at any horizon yet.
+- **Next:** Predict a residual on top of constant-velocity so the model starts from the baseline, and train on multi-step open-loop rollouts so it learns to recover from its own errors.
 
 ## Reproducibility
 
