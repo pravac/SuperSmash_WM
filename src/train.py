@@ -142,6 +142,9 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--learning-rate", type=float, default=1e-3)
     parser.add_argument("--resume", type=Path)
+    parser.add_argument("--init-from", type=Path,
+                        help="Start from this checkpoint's weights (fresh optimizer, schedule and epoch count); "
+                             "uses its run's stats.json so the normalization matches")
     parser.add_argument("--max-batches", type=int)
     parser.add_argument("--delta-norm", action="store_true",
                         help="Scale each state-delta target by its own std so every field weighs equally in the loss")
@@ -182,6 +185,9 @@ def main() -> None:
 
     args.runs.mkdir(parents=True, exist_ok=True)
     stats_path = args.runs / "stats.json"
+    if args.init_from and not stats_path.exists():
+        args.runs.mkdir(parents=True, exist_ok=True)
+        stats_path.write_text((args.init_from.parent / "stats.json").read_text())
     if not stats_path.exists():
         stats_path.write_text(json.dumps(compute_stats(train_files), indent=2))
         print(f"Computed train-split normalization stats -> {stats_path}")
@@ -224,6 +230,9 @@ def main() -> None:
 
     start_epoch = 0
     best_val = float("inf")
+    if args.init_from and not (args.resume and args.resume.exists()):
+        model.load_state_dict(torch.load(args.init_from, map_location=device, weights_only=True)["model"])
+        print(f"Initialized from {args.init_from}")
     if args.resume and args.resume.exists():
         checkpoint = torch.load(args.resume, map_location=device, weights_only=True)
         model.load_state_dict(checkpoint["model"])
