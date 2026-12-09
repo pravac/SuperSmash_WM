@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dream Melee · Training dashboard</title>
+<style>
+  :root {
+    --surface: #ffffff; --page: #fafafa; --ink: #191919; --ink-2: #666666; --rule: #e6e6e6; --grid: #efefef;
+    --track: #ededed; --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface: #191919; --page: #111111; --ink: #efefef; --ink-2: #9c9c9c; --rule: #2e2e2e; --grid: #252525;
+      --track: #2a2a2a; --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; color: var(--ink); background: var(--page); }
+  main { max-width: 1100px; margin: 20px auto 60px; padding: 0 14px; }
+  header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 16px; margin: 28px 0 4px; }
+  .sub, .note { color: var(--ink-2); margin: 0 0 10px; }
+  .note { font-size: 13px; }
+  a { color: var(--s1); }
+  #updated { margin-left: auto; color: var(--ink-2); font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+  .card { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px; }
+  .card h3 { font-size: 13px; margin: 0 0 2px; color: var(--ink-2); font-weight: 600; }
+  .card .run { font-weight: 600; word-break: break-all; margin-bottom: 6px; }
+  .meter { height: 8px; background: var(--track); border-radius: 4px; overflow: hidden; margin: 6px 0; }
+  .meter > div { height: 100%; background: var(--s1); border-radius: 4px; }
+  .small { font-size: 12px; color: var(--ink-2); }
+  .idle { color: var(--ink-2); font-style: italic; }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; font-variant-numeric: tabular-nums; font-size: 13px; }
+  th, td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; white-space: normal; min-width: 210px; }
+  th { color: var(--ink-2); font-weight: 600; font-size: 12px; white-space: normal; vertical-align: bottom; }
+  tr:last-child td { border-bottom: none; }
+  td.best { font-weight: 700; }
+  tr.live td:first-child::after { content: "training"; display: block; color: var(--s1); font-size: 11px; }
+  tr.ingame td:first-child::after { content: "in the game"; display: block; color: var(--s3); font-size: 11px; }
+  .chart { position: relative; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px 6px; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart .title { font-weight: 600; font-size: 13px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink-2); margin: 4px 0; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; background: var(--c); }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; white-space: nowrap; z-index: 2; }
+  .tip b { font-weight: 600; }
+  .tip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; background: var(--c); font-style: normal; }
+  details { margin-top: 6px; font-size: 12px; color: var(--ink-2); }
+  details table { margin-top: 6px; }
+  .two { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; }
+  #leaderboard, #replay { overflow-x: auto; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13px; }
+  dt { font-weight: 600; } dd { margin: 0; color: var(--ink-2); }
+  button.link { background: none; border: none; color: var(--s1); cursor: pointer; font: inherit; padding: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Training dashboard</h1>
+    <a href="./">← back to the game</a>
+    <span id="updated">loading…</span>
+  </header>
+  <p class="sub">Everything training on this machine, refreshed every 30 seconds. Lower error is better; "vs best baseline" is how much better than the best simple guess (copy the last frame, or keep the same speed).</p>
+
+  <h2>Right now</h2>
+  <div class="grid" id="gpus"></div>
+  <p class="note" id="game"></p>
+
+  <h2>Training curves</h2>
+  <p class="note">Loss falling means the model is still learning. Each run has its own scale, so compare shapes, not heights.</p>
+  <div class="two" id="curves"></div>
+
+  <h2>World models: how far ahead can they dream?</h2>
+  <p class="note">Average position error (game units; a character is about 15 wide) when predicting 1, 10 and 60 frames (1 second) ahead on the 78-replay test set, plus the median gap after 10 seconds of dreaming. Best in each column is bold.</p>
+  <div id="leaderboard"></div>
+  <div class="two" style="margin-top:12px" id="drift"></div>
+
+  <h2>RL fighters: learning by dreaming</h2>
+  <p class="note">Return = damage dealt minus taken (×0.01 per %) plus 1 per stock taken, minus 1 per stock lost, per 1-second dream. Above 0 means it comes out ahead.</p>
+  <div class="two" id="agents"></div>
+  <div id="replay" style="margin-top:12px"></div>
+
+  <h2>Words used here</h2>
+  <dl>
+    <dt>World model</dt><dd>Predicts the next frame of the game from the current one and both players' buttons. The "dream".</dd>
+    <dt>Imitation policy</dt><dd>Copies what human players pressed in similar spots (behavior cloning).</dd>
+    <dt>RL fighter</dt><dd>Starts as the imitation policy, then practises inside the dream and keeps what scores well.</dd>
+    <dt>Drift</dt><dd>How far apart the dream and the real game are after the same button presses.</dd>
+    <dt>Epoch</dt><dd>One pass over every training replay.</dd>
+  </dl>
+</main>
+<script>
+const SERIES = ["--s1", "--s2", "--s3", "--s4", "--s5", "--s6"];
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const short = name => name.replace("_kin", "").replace("_mask_stable", "").replace(/_/g, " ");
+const fmt = (v, d = 2) => v == null || Number.isNaN(v) ? "–" : Number(v).toFixed(d);
+const hours = s => s == null ? "" : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+const el = (tag, attrs = {}, text) => { const e = document.createElement(tag); Object.assign(e, attrs); if (text != null) e.textContent = text; return e; };
+const svgEl = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+// Line chart: series = [{name, color, points: [[x, y]]}]. Hover shows a crosshair and each series' value.
+function lineChart(title, series, { xLabel = "", yFormat = v => fmt(v), xFormat = v => fmt(v, 0), height = 220, zeroLine = false, clipStart = false } = {}) {
+  const box = el("div", { className: "chart" });
+  box.append(el("div", { className: "title" }, title));
+  if (series.length >= 2) {
+    const legend = el("div", { className: "legend" });
+    series.forEach(s => { const item = el("span", {}, s.name); item.style.setProperty("--c", s.color); legend.append(item); });
+    box.append(legend);
+  }
+  const W = 520, H = height, m = { l: 44, r: series.length <= 4 && series.length >= 2 ? 110 : 12, t: 8, b: 30 };
+  const xs = series.flatMap(s => s.points.map(p => p[0])), ys = series.flatMap(s => s.points.map(p => p[1]));
+  if (!xs.length) { box.append(el("p", { className: "idle" }, "no data yet")); return box; }
+  let [x0, x1] = [Math.min(...xs), Math.max(...xs)], [y0, y1] = [Math.min(...ys), Math.max(...ys)];
+  if (clipStart) {  // ignore the first few % of a loss curve so the opening spike does not flatten the rest
+    const rest = series.flatMap(s => s.points.slice(Math.floor(s.points.length * 0.04)).map(p => p[1]));
+    [y0, y1] = [Math.min(...rest), Math.max(...rest)];
+  }
+  if (zeroLine) { y0 = Math.min(y0, 0); y1 = Math.max(y1, 0); }
+  if (y1 === y0) { y1 += 1; y0 -= 1; }
+  const pad = (y1 - y0) * 0.06; y0 -= pad; y1 += pad; if (x1 === x0) x1 += 1;
+  const X = x => m.l + (x - x0) / (x1 - x0) * (W - m.l - m.r), Y = y => H - m.b - (y - y0) / (y1 - y0) * (H - m.t - m.b);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": title });
+  const clipId = `clip${Math.random().toString(36).slice(2)}`, defs = svgEl("defs", {}), clip = svgEl("clipPath", { id: clipId });
+  clip.append(svgEl("rect", { x: m.l - 4, y: m.t - 4, width: W - m.l - m.r + 8, height: H - m.t - m.b + 8 })); defs.append(clip); svg.append(defs);
+  const ticks = (a, b, n) => { const step = Math.pow(10, Math.floor(Math.log10((b - a) / n))); const k = [1, 2, 5, 10].find(f => (b - a) / (step * f) <= n) * step; const out = []; for (let i = Math.ceil(a / k - 1e-9); i * k <= b + 1e-9; i++) out.push(+(i * k).toFixed(10)); return out; };
+  for (const v of ticks(y0, y1, 4)) {
+    svg.append(svgEl("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: css("--grid"), "stroke-width": 1 }));
+    const t = svgEl("text", { x: m.l - 6, y: Y(v) + 4, "text-anchor": "end", "font-size": 11, fill: css("--ink-2") }); t.textContent = yFormat(v); svg.append(t);
+  }
+  if (zeroLine && y0 < 0) svg.append(svgEl("line", { x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0), stroke: css("--ink-2"), "stroke-width": 1 }));
+  for (const v of ticks(x0, x1, 6)) {
+    const t = svgEl("text", { x: X(v), y: H - m.b + 16, "text-anchor": "middle", "font-size": 11, fill: css("--ink-2") }); t.textContent = xFormat(v); svg.append(t);
+  }
+  const xl = svgEl("text", { x: (m.l + W - m.r) / 2, y: H - 2, "text-anchor": "middle", "font-size": 11, fill: css("--ink-2") }); xl.textContent = xLabel; svg.append(xl);
+  for (const s of series) {
+    svg.append(svgEl("path", { d: s.points.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(""),
+      fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", "clip-path": `url(#${clipId})` }));
+    if (s.points.length <= 12) for (const p of s.points) svg.append(svgEl("circle", { cx: X(p[0]), cy: Y(p[1]), r: 3.5, fill: s.color, stroke: css("--surface"), "stroke-width": 2 }));
+  }
+  if (m.r > 12) {  // direct end labels, nudged apart so they never overlap
+    const ends = series.map(s => ({ s, y: Y(s.points[s.points.length - 1][1]) })).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + 13);
+    for (const e of ends) { const t = svgEl("text", { x: W - m.r + 6, y: e.y + 4, "font-size": 11, fill: css("--ink") }); t.textContent = e.s.name.length > 17 ? e.s.name.slice(0, 16) + "…" : e.s.name; svg.append(t); }
+  }
+  const cross = svgEl("line", { y1: m.t, y2: H - m.b, stroke: css("--ink-2"), "stroke-width": 1, "stroke-dasharray": "3 3", visibility: "hidden" });
+  svg.append(cross);
+  const hit = svgEl("rect", { x: m.l, y: 0, width: W - m.l - m.r, height: H - m.b, fill: "transparent" });
+  svg.append(hit);
+  const tip = el("div", { className: "tip" });
+  hit.addEventListener("mousemove", event => {
+    const r = svg.getBoundingClientRect(), x = x0 + ((event.clientX - r.left) / r.width * W - m.l) / (W - m.l - m.r) * (x1 - x0);
+    const near = xs.reduce((a, b) => Math.abs(b - x) < Math.abs(a - x) ? b : a);
+    cross.setAttribute("x1", X(near)); cross.setAttribute("x2", X(near)); cross.setAttribute("visibility", "visible");
+    tip.innerHTML = `<b>${xLabel ? xLabel + " " : ""}${xFormat(near)}</b>`;
+    for (const s of series) {
+      const p = s.points.reduce((a, b) => Math.abs(b[0] - near) < Math.abs(a[0] - near) ? b : a);
+      if (Math.abs(p[0] - near) > (x1 - x0) * 0.02) continue;
+      const row = el("div"); const dot = el("i"); dot.style.setProperty("--c", s.color);
+      row.append(dot, `${series.length > 1 ? s.name + ": " : ""}${yFormat(p[1])}`); tip.append(row);
+    }
+    tip.style.display = "block";
+    const left = (event.clientX - box.getBoundingClientRect().left) + 14;
+    tip.style.left = `${Math.min(left, box.clientWidth - tip.offsetWidth - 4)}px`; tip.style.top = "36px";
+  });
+  hit.addEventListener("mouseleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); });
+  box.append(svg, tip);
+  const details = el("details"); details.append(el("summary", {}, "Show as table"));
+  const table = el("table"), head = el("tr"); head.append(el("th", {}, xLabel || "x"), ...series.map(s => el("th", {}, s.name))); table.append(head);
+  const allX = [...new Set(xs)].sort((a, b) => a - b);
+  const rows = allX.length > 40 ? allX.filter((_, i) => i % Math.ceil(allX.length / 40) === 0) : allX;
+  for (const x of rows) { const tr = el("tr"); tr.append(el("td", {}, xFormat(x)), ...series.map(s => { const p = s.points.find(q => q[0] === x); return el("td", {}, p ? yFormat(p[1]) : "–"); })); table.append(tr); }
+  details.append(table); box.append(details);
+  return box;
+}
+
+const colorFor = (names) => { const map = {}; [...names].sort().forEach((n, i) => map[n] = css(SERIES[i % SERIES.length])); return map; };
+let showAll = false, lastData = null;
+
+function render(d) {
+  lastData = d;
+  document.getElementById("updated").textContent = `updated ${new Date(d.time * 1000).toLocaleTimeString()}`;
+  const live = d.runs.filter(r => r.running);
+  const inGame = d.game || {};
+  const gameName = p => p ? p.split("/")[1] : null;
+
+  const gpus = document.getElementById("gpus"); gpus.replaceChildren();
+  for (const g of d.gpus) {
+    const card = el("div", { className: "card" });
+    card.append(el("h3", {}, `GPU ${g.index} · ${g.utilization}% busy · ${(g.memory_used / 1024).toFixed(1)} GB`));
+    const runs = live.filter(r => String(r.gpu) === String(g.index));
+    if (!runs.length) card.append(el("div", { className: "idle" }, gameName(inGame["world-model"]) && g.index === 2 ? "game server only" : "idle"));
+    for (const r of runs) {
+      const p = r.progress || {};
+      card.append(el("div", { className: "run" }, short(r.name)));
+      const meter = el("div", { className: "meter" }), fill = el("div"); fill.style.width = `${Math.round((p.fraction || 0) * 100)}%`; meter.append(fill);
+      card.append(meter, el("div", { className: "small" }, `${p.fraction != null ? Math.round(p.fraction * 100) + "% · " : ""}${p.label || ""}${p.eta_seconds ? " · about " + hours(p.eta_seconds) + " left" : ""}`));
+    }
+    gpus.append(card);
+  }
+  document.getElementById("game").textContent = d.game
+    ? `The game uses world model ${short(gameName(inGame["world-model"]))} and RL fighter ${short(gameName(inGame.agent) || "none")}.` : "The game server is not running.";
+
+  const curves = document.getElementById("curves"); curves.replaceChildren();
+  for (const r of live) {
+    const p = r.progress || {};
+    if (!p.curve || !p.curve.length) continue;
+    curves.append(lineChart(`${short(r.name)} — ${p.curve_label}`, [{ name: short(r.name), color: css("--s1"), points: p.curve }],
+      { xLabel: r.kind === "agent" ? "update" : "epoch", xFormat: v => r.kind === "agent" ? fmt(v, 0) : fmt(v, 1), yFormat: v => fmt(v, r.kind === "agent" ? 3 : 2), zeroLine: r.kind === "agent", clipStart: r.kind !== "agent" }));
+  }
+  if (!curves.children.length) curves.append(el("p", { className: "idle" }, "Nothing is training right now."));
+
+  // World-model leaderboard.
+  const models = d.runs.filter(r => r.kind === "world model" && r.results && r.results.original)
+    .sort((a, b) => a.results.original.position[2] - b.results.original.position[2]);
+  const cols = [
+    ["1 frame", r => r.results.original.position[0], "min"], ["10 frames", r => r.results.original.position[1], "min"],
+    ["1 second", r => r.results.original.position[2], "min"], ["1 s vs best baseline", r => r.results.original.uplift_60, "max", v => `+${fmt(v, 0)}%`],
+    ["move guessed right at 1 s", r => r.results.original.action_60, "max", v => `${fmt(v * 100, 0)}%`],
+    ["fields beating baseline at 1 s", r => r.results.original.fields_winning_60, "max", v => `${v} / 12`],
+    ["drift after 10 s", r => r.results.drift && Object.values(r.results.drift).pop(), "min", v => fmt(v, 0)],
+  ];
+  const table = el("table"), head = el("tr"); head.append(el("th", {}, "Run"), ...cols.map(c => el("th", {}, c[0]))); table.append(head);
+  const best = cols.map(([, get, dir]) => { const vals = models.map(get).filter(v => v != null); return dir === "min" ? Math.min(...vals) : Math.max(...vals); });
+  for (const r of showAll ? models : models.slice(0, 10)) {
+    const tr = el("tr"); if (r.running) tr.className = "live"; if (gameName(inGame["world-model"]) === r.name) tr.className = "ingame";
+    tr.append(el("td", {}, short(r.name)));
+    cols.forEach(([, get, , f], i) => { const v = get(r); tr.append(el("td", { className: v != null && v === best[i] ? "best" : "" }, v == null ? "–" : f ? f(v) : fmt(v))); });
+    table.append(tr);
+  }
+  const board = document.getElementById("leaderboard"); board.replaceChildren(table);
+  if (models.length > 10) { const b = el("button", { className: "link" }, showAll ? "Show top 10" : `Show all ${models.length}`); b.onclick = () => { showAll = !showAll; render(lastData); }; board.append(b); }
+
+  const drifting = models.filter(r => r.results.drift).slice(0, 6);
+  const driftColors = colorFor(drifting.map(r => r.name));
+  const drift = document.getElementById("drift"); drift.replaceChildren(
+    lineChart("Dream vs real gap over a 10-second dream (median)", drifting.map(r => ({ name: short(r.name), color: driftColors[r.name],
+      points: Object.entries(r.results.drift).map(([s, v]) => [Number(s), v]).sort((a, b) => a[0] - b[0]) })),
+      { xLabel: "seconds", xFormat: v => fmt(v, 1), yFormat: v => fmt(v, 0) }));
+
+  // RL agents.
+  const agents = d.runs.filter(r => r.kind === "agent" && r.results.evals.length && !r.name.includes("no_ko"));
+  const agentColors = colorFor(agents.map(r => r.name));
+  const agentBox = document.getElementById("agents"); agentBox.replaceChildren(
+    lineChart("Return vs the imitation opponent, while training", agents.map(r => ({ name: short(r.name), color: agentColors[r.name],
+      points: r.results.evals.map(e => [e.iteration + 1, e.return]) })), { xLabel: "update", yFormat: v => fmt(v, 3), zeroLine: true }),
+    lineChart("Stocks lost per dream (lower is better)", agents.map(r => ({ name: short(r.name), color: agentColors[r.name],
+      points: r.results.evals.filter(e => e.stocks_lost != null).map(e => [e.iteration + 1, e.stocks_lost]) })), { xLabel: "update", yFormat: v => fmt(v, 3) }));
+
+  const tested = agents.filter(r => r.results.replay_test && r.results.replay_test.rl);
+  const replay = document.getElementById("replay"); replay.replaceChildren();
+  if (tested.length) {
+    replay.append(el("p", { className: "note" }, "Replay-opponent test: the opponent replays a real player's recorded moves inside the dream. Same opponents for every row."));
+    const t = el("table"), h = el("tr");
+    h.append(...["Who plays our side", "return", "damage dealt", "damage taken", "stocks taken", "stocks lost"].map(x => el("th", {}, x))); t.append(h);
+    const ref = tested[tested.length - 1].results.replay_test;
+    const rows = [["Imitation policy", ref.bc], ["Real player's own moves", ref.human],
+      ...tested.map(r => [`RL: ${short(r.name)}`, r.results.replay_test.rl, r])];
+    const bestReturn = Math.max(...rows.map(r => r[1].return));
+    for (const [label, v, r] of rows) {
+      const tr = el("tr"); if (r && gameName(inGame.agent) === r.name) tr.className = "ingame";
+      tr.append(el("td", {}, label), el("td", { className: v.return === bestReturn ? "best" : "" }, (v.return >= 0 ? "+" : "") + fmt(v.return, 4)),
+        el("td", {}, fmt(v.damage_dealt)), el("td", {}, fmt(v.damage_taken)), el("td", {}, fmt(v.stocks_taken, 4)), el("td", {}, fmt(v.stocks_lost, 4)));
+      t.append(tr);
+    }
+    replay.append(t);
+  }
+}
+
+async function refresh() {
+  try { render(await (await fetch("api/runs")).json()); }
+  catch (e) { document.getElementById("updated").textContent = `could not load (${e.message}); retrying`; }
+}
+refresh(); setInterval(refresh, 30000);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => lastData && render(lastData));
+</script>
+</body>
+</html>

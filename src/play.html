@@ -24,11 +24,18 @@
   .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; color: var(--ink-2); font-size: 13px; align-items: center; }
   kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: #fff; color: var(--ink); }
   #status { margin-left: auto; }
+  h1 a { font-size: 13px; font-weight: 400; margin-left: 12px; color: var(--p0); }
+  #thinking { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 12px; margin-top: 12px; }
+  #thinking .card { display: block; }
+  #thinking canvas { border: none; border-radius: 0; }
+  .mind-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+  .mind-note { color: var(--ink-2); font-size: 12px; }
+  .mind-sum { font-size: 13px; margin-bottom: 4px; min-height: 19px; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Dream Melee</h1>
+  <h1>Dream Melee <a href="dashboard">training dashboard →</a></h1>
   <p class="sub">Everything solid on screen is the world model's prediction, frame by frame. Shapes stand in for characters; the label above each one is the move the model thinks it is doing.</p>
   <div class="modes" role="group" aria-label="Mode">
     <button data-mode="play">Play vs RL agent</button>
@@ -41,6 +48,7 @@
     <div class="card"><div class="swatch" style="background:var(--p0)"></div><div><div class="who" id="p0name"></div><div class="detail" id="p0detail"></div></div><div class="percent" id="p0pct">0%</div></div>
     <div class="card"><div class="swatch" style="background:var(--p1)"></div><div><div class="who" id="p1name"></div><div class="detail" id="p1detail"></div></div><div class="percent" id="p1pct">0%</div></div>
   </div>
+  <div id="thinking"></div>
   <div class="bar" id="controls">
     <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move (hold <kbd>Q</kbd> to tilt)</span>
     <span><kbd>J</kbd> attack</span><span><kbd>K</kbd> special</span><span><kbd>Space</kbd> jump</span>
@@ -189,11 +197,109 @@ function draw() {
     ctx.font = "14px system-ui"; ctx.fillStyle = "#6b6b6b";
     ctx.fillText(mode === "play" ? "Press R for a new round" : "Next round starting…", canvas.width / 2, canvas.height / 2 + 20);
   }
+  drawThinking(s);
   s.players.forEach((p, i) => {
     document.getElementById(`p${i}name`).textContent = `${p.label} · ${p.character.replaceAll("_", " ").toLowerCase()}`;
     document.getElementById(`p${i}detail`).textContent = `stocks ${p.stocks} · jumps ${p.jumps} · shield ${Math.round(p.shield)}`;
     document.getElementById(`p${i}pct`).textContent = `${Math.round(p.percent)}%`;
   });
+}
+
+// "What the AI is thinking": one panel per AI-controlled character, redrawn every frame.
+const BUTTON_NAMES = ["A", "B", "X", "Y", "Z", "L", "R"];
+const HISTORY = 180;  // frames of outlook history (3 s)
+let minds = {}, outlook = {};
+
+function buildThinking(state) {
+  const box = document.getElementById("thinking"); box.replaceChildren(); minds = {}; outlook = {};
+  for (const key of Object.keys(state.thoughts || {})) {
+    const i = Number(key), p = state.players[i];
+    const card = document.createElement("div"); card.className = "card";
+    card.innerHTML = `<div class="mind-head"><span class="swatch" style="background:${COLORS[i]};height:14px;width:8px"></span>
+      <span class="who">What the ${p.label === "Imitation" ? "imitation policy" : p.label} is thinking</span></div><div class="mind-sum"></div><canvas width="880" height="${state.thoughts[key].value != null ? 470 : 290}"></canvas>
+      <div class="mind-note"></div>`;
+    box.append(card);
+    minds[i] = { canvas: card.querySelector("canvas"), note: card.querySelector(".mind-note"), sum: card.querySelector(".mind-sum") };
+    minds[i].ctx = minds[i].canvas.getContext("2d");
+    minds[i].canvas.style.width = "100%";
+  }
+}
+
+function stickPad(c, cx, cy, r, xs, ys, chosen, color, title) {  // probability cloud of where the stick goes
+  c.fillStyle = "#f2f2f2"; c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
+  let peak = 0; const n = xs.length;
+  for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) peak = Math.max(peak, xs[a] * ys[b]);
+  for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
+    const px = (a / (n - 1) * 2 - 1), py = (b / (n - 1) * 2 - 1);
+    if (px * px + py * py > 1.15) continue;
+    const w = Math.sqrt(xs[a] * ys[b] / peak); if (w < 0.08) continue;
+    const cell = r * 2 / n;
+    c.globalAlpha = Math.min(1, w); c.fillStyle = color;
+    c.fillRect(cx + px * r * 0.92 - cell / 2, cy - py * r * 0.92 - cell / 2, cell, cell);
+  }
+  c.globalAlpha = 1; c.strokeStyle = "#c9c9c9"; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke();
+  if (chosen) {  // what it actually pressed this frame
+    c.strokeStyle = "#1f1f1f"; c.lineWidth = 3; c.beginPath(); c.arc(cx + chosen[0] * r * 0.92, cy - chosen[1] * r * 0.92, 12, 0, Math.PI * 2); c.stroke();
+  }
+  c.fillStyle = "#6b6b6b"; c.font = "26px system-ui"; c.textAlign = "center"; c.fillText(title, cx, cy + r + 34);
+}
+
+function summarize(t) {  // the single most likely input, in words
+  const peak = arr => arr.indexOf(Math.max(...arr)), axis = k => (k / 16) * 2 - 1;
+  const x = axis(peak(t.stick_x)), y = axis(peak(t.stick_y));
+  const dir = Math.hypot(x, y) < 0.3 ? "stick neutral" : `stick ${y > 0.3 ? "up" : y < -0.3 ? "down" : ""}${Math.abs(y) > 0.3 && Math.abs(x) > 0.3 ? "-" : ""}${x > 0.3 ? "right" : x < -0.3 ? "left" : ""}${Math.hypot(x, y) < 0.8 ? " (tilt)" : ""}`;
+  const pressed = BUTTON_NAMES.filter((_, b) => t.buttons[b] > 0.5);
+  const sure = Math.max(...t.stick_x) * Math.max(...t.stick_y);
+  return `Most likely: ${dir}${pressed.length ? " + " + pressed.join(" + ") : ", no buttons"} (${Math.round(sure * 100)}% sure of the stick)`;
+}
+
+function drawThinking(state) {
+  const thoughts = state.thoughts || {};
+  if (Object.keys(thoughts).length !== Object.keys(minds).length || (state.frame === 0 && !state.over)) buildThinking(state);
+  for (const [key, t] of Object.entries(thoughts)) {
+    const i = Number(key), mind = minds[i]; if (!mind) continue;
+    const c = mind.ctx, W = mind.canvas.width; c.clearRect(0, 0, W, mind.canvas.height);
+    const chosen = t.chosen;
+    stickPad(c, 115, 110, 100, t.stick_x, t.stick_y, chosen && chosen.slice(0, 2), COLORS[i], "main stick");
+    stickPad(c, 300, 80, 60, t.c_x, t.c_y, chosen && chosen.slice(2, 4), COLORS[i], "C-stick");
+    mind.sum.textContent = summarize(t);
+    // Buttons: bar = chance of pressing; tick = what the imitation policy would do; outline = pressed now.
+    c.textAlign = "left"; c.font = "24px system-ui";
+    const bx = 420, bw = 330;
+    c.fillStyle = "#6b6b6b"; c.fillText(t.imitation_buttons ? "chance of pressing  (| = imitation)" : "chance of pressing", bx, 26);
+    BUTTON_NAMES.forEach((name, b) => {
+      const y = 42 + b * 32, prob = t.buttons[b];
+      c.fillStyle = "#1f1f1f"; c.font = "600 22px system-ui"; c.fillText(name, bx, y + 20);
+      c.fillStyle = "#eeeeee"; c.fillRect(bx + 30, y + 3, bw, 22);
+      c.fillStyle = COLORS[i]; c.fillRect(bx + 30, y + 3, Math.max(2, prob * bw), 22);
+      if (t.imitation_buttons) { const ix = bx + 30 + t.imitation_buttons[b] * bw; c.fillStyle = "#1f1f1f"; c.fillRect(ix - 2, y - 1, 4, 30); }
+      if (chosen && chosen[5 + b] > 0.5) { c.strokeStyle = "#1f1f1f"; c.lineWidth = 3; c.strokeRect(bx + 29, y + 2, bw + 2, 24); }
+      c.fillStyle = "#6b6b6b"; c.font = "22px system-ui"; c.fillText(`${Math.round(prob * 100)}%`, bx + bw + 38, y + 21);
+    });
+    // Outlook: the value head's guess at its reward over roughly the next second, scaled so 1 stock = 100.
+    let note = "";
+    if (t.value != null) {
+      const h = outlook[i] = outlook[i] || []; h.push(t.value * 100); if (h.length > HISTORY) h.shift();
+      const top = 320, height = 130, left = 20, width = W - 40, lim = Math.max(5, ...h.map(Math.abs));
+      const Y = v => top + height / 2 - v / lim * height / 2;
+      c.strokeStyle = "#e6e6e6"; c.lineWidth = 1; c.beginPath(); c.moveTo(left, Y(0)); c.lineTo(left + width, Y(0)); c.stroke();
+      c.strokeStyle = COLORS[i]; c.lineWidth = 3; c.beginPath();
+      h.forEach((v, k) => { const x = left + k / (HISTORY - 1) * width; k ? c.lineTo(x, Y(v)) : c.moveTo(x, Y(v)); }); c.stroke();
+      const v = h[h.length - 1];
+      c.fillStyle = "#1f1f1f"; c.font = "600 26px system-ui"; c.textAlign = "left";
+      const head = `Outlook ${v >= 0 ? "+" : ""}${v.toFixed(1)}`; c.fillText(head, left, top - 14);
+      c.fillStyle = "#6b6b6b"; c.font = "24px system-ui";
+      c.fillText(Math.abs(v) < 0.5 ? "expects an even exchange" : v > 0 ? "expects to come out ahead" : "expects to come out behind", left + c.measureText(head).width + 40, top - 14);
+      c.textAlign = "right"; c.fillText("last 3 s", left + width, top - 14); c.textAlign = "left";
+      note = "Outlook: the RL fighter's own guess at its score over about the next second (1% damage = 1 point, a stock = 100). ";
+    }
+    if (t.kl != null) {
+      note += `How differently from a human it is acting right now: ${t.kl.toFixed(2)} (0 = exactly what the imitation policy would do; its training kept the average near 0.03).`;
+    } else {
+      note += "The imitation policy only copies human play: no score, no planning.";
+    }
+    mind.note.textContent = note;
+  }
 }
 
 function controllerInput() {
