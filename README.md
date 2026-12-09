@@ -373,6 +373,27 @@ Gaps are mean distance between dream and real positions, in game units (a charac
 - **Impact:** RL episodes are 1 s long and restart from real states, inside the accurate range. Playing a whole match in the dream is not reliable yet.
 - **Next:** `--sequence-length` allows longer training windows. A GRU with 300-frame windows (60 frames of context, 240 rollout steps, i.e. 4 s of its own predictions) is training. Earlier 90-step rollouts failed only because a 120-frame window left 30 frames of context.
 
+## Full Dataset (68K Replays)
+
+GRU roll60 + mask, stable recipe, 6 epochs on 54,224 training replays (about 2 h per epoch):
+
+| Run | test set | 1f | 10f | 60f | vs best baseline 10/60 | action acc 60f |
+|---|---|---|---|---|---|---|
+| GRU roll60, 14K replays | original 78 | 0.95 | 3.51 | 17.36 | +62% / +58% | 0.663 |
+| **GRU roll60, 68K replays** | original 78 | 1.06 | **3.03** | **15.41** | **+67% / +63%** | **0.696** |
+| GRU roll60, 14K replays | 20K (1,477) | 1.11 | 4.10 | 19.52 | +60% / +53% | |
+| **GRU roll60, 68K replays** | 20K (1,477) | 1.21 | **3.55** | **16.98** | **+65% / +59%** | **0.690** |
+
+| 10-second drift, median gap (`src/eval_long.py`) | 0.2 s | 0.5 s | 1 s | 2 s | 5 s | 10 s |
+|---|---|---|---|---|---|---|
+| GRU roll60, teacher-weight 3, `--input-next`, 14K | 1.6 | 4.9 | 9.5 | 22.3 | 44.5 | 76.4 |
+| **GRU roll60, 68K** | **1.4** | **3.4** | **8.3** | **17.7** | **37.2** | **52.2** |
+
+- **Improvement — data still pays:** 4.8× more replays cut 10- and 60-frame error by 11–14% on both test sets, the best results yet. 60-frame action accuracy is 0.696, and all 12 fields beat the best baseline at 60f: x +65%, shield +75%, airborne +70%, percent +19%, stocks +8%.
+- **Improvement — long dreams:** Median 10-second drift falls 32% (76 → 52 units), even without the input-timing fix.
+- **Negative:** 1-frame error is slightly worse (1.06 vs 0.95), consistent with the no-extra-one-step-weight recipe. Validation loss was still falling at epoch 6.
+- **Next:** The same recipe with teacher-weight 3 and `--input-next` is training on the full dataset as the candidate final GRU world model.
+
 ## Toward RL: Player Policy
 
 **Goal:** practice model-based reinforcement learning. From one player's point of view, the opponent is part of the environment. The world model plus a model of the opponent's behavior is a simulator of that player's world, and an agent can learn by imagining games inside it (Dreamer-style). Plan:
