@@ -269,6 +269,9 @@ def build_app(game_factory) -> web.Application:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--world-model", type=Path, required=True)
+    parser.add_argument("--watch-world-model", type=Path,
+                        help="World model for the dream-vs-real mode only (default: --world-model). Play and AI modes "
+                             "keep --world-model, the one the RL agent trained in")
     parser.add_argument("--policy", type=Path, required=True, help="Behavior-cloned policy (imitation AI)")
     parser.add_argument("--agent", type=Path, help="RL agent checkpoint (src.train_agent latest.pt)")
     parser.add_argument("--processed", type=Path, default=Path("data/processed/replays_20k"))
@@ -296,8 +299,9 @@ def main() -> None:
     replays = [replay for replay in map(load_replay, files)
                if replay["state"].shape[0] > GAME_START_FRAME + 60 + CLIP_FRAMES]
     print(f"{len(replays)} replays; open http://{args.host}:{args.port}", flush=True)
-    web.run_app(build_app(lambda mode: DreamGame(world, policies, replays, device, mode, temperature=args.temperature,
-                                                    value_head=value_head)),
+    watch_world = load_world_model(args.watch_world_model, device) if args.watch_world_model else world
+    web.run_app(build_app(lambda mode: DreamGame(watch_world if mode == "watch" else world, policies, replays, device,
+                                                 mode, temperature=args.temperature, value_head=value_head)),
                 host=args.host, port=args.port, print=None)
 
 
