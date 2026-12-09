@@ -484,6 +484,8 @@ GRU roll60 + mask, stable recipe, 6 epochs on 54,224 training replays (about 2 h
 - **Improvement — more updates pay:** Doubling the updates lifts the return from 0.0000 to +0.0041, now above the real player. The agent loses 13% fewer stocks than the behavior-cloned policy, and stocks taken recover to 0.0167 (from 0.0160). Against the behavior-cloned opponent on validation starts, return rose from +0.0021 to +0.0121. KL stays small (0.030 per frame).
 - **Negative:** Part of the damage gain (3.39 vs 3.11) likely rides on the dream's 40% damage inflation. Stocks taken still don't beat the real player. This agent now plays in the browser game.
 
+**Negative — tripling the KO reward (`agent_v5_gru_full_4k_stock3`, `--stock-value 3`, 4,000 updates):** Stocks taken did not rise (0.0165 vs 0.0167 for `agent_v4`), stocks lost were the same (0.0175), and the agent dealt less damage (2.90 vs 3.39). Return at the standard weights was −0.0003, below `agent_v4`'s +0.0041. KOs in a 60-frame dream are rare (about 1 in 60 episodes), so a bigger KO reward mostly adds variance rather than signal. Longer dreams or a learned world-model KO signal are likelier fixes.
+
 - **Caveat:** These results are inside the dream. Real-game transfer is untested because no Melee ISO is available.
 
 ## Play Against the Dream (`src/play.py`)
