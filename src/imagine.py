@@ -36,6 +36,14 @@ from src.policy import MeleePolicy, kl_divergence, log_prob, sample_controller
 
 PERCENT = 4
 STOCKS = 10
+LAST_DEATH_ACTION = 10  # action states 0-10 are DEAD_DOWN ... DEAD_UP_FALL_HIT_CAMERA_ICE (KO'd)
+
+
+def knocked_out(previous_action: torch.Tensor, next_action: torch.Tensor) -> torch.Tensor:
+    """[B, 2] 1.0 where a player enters a death state this frame. In real replays every stock loss
+    happens on exactly that frame; the world model predicts action states far better than the
+    stock count, so this is the KO signal."""
+    return ((previous_action > LAST_DEATH_ACTION) & (next_action <= LAST_DEATH_ACTION)).float()
 
 
 @dataclass
@@ -70,15 +78,18 @@ def load_policy(path: str | Path, device: torch.device) -> MeleePolicy:
     return policy
 
 
-def reward(previous_raw: torch.Tensor, next_raw: torch.Tensor, damage_scale: float = 0.01,
+def reward(previous_raw: torch.Tensor, next_raw: torch.Tensor, previous_action: torch.Tensor,
+           next_action: torch.Tensor, damage_scale: float = 0.01,
            stock_value: float = 1.0) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Agent (player 0) reward for one frame. Inputs [B, 2, 12] raw states.
+    """Agent (player 0) reward for one frame. States [B, 2, 12] raw, actions [B, 2].
 
     Returns (reward [B], damage [B, 2] percent each player took, stock_lost [B, 2]).
+    A stock counts as lost when the player enters a death state or the stock count drops.
     Percent drops to 0 when a stock is lost, so only increases count as damage.
     """
     damage = (next_raw[..., PERCENT] - previous_raw[..., PERCENT]).clamp(0, 60)
-    stock_lost = (previous_raw[..., STOCKS].round() - next_raw[..., STOCKS].round()).clamp(0, 1)
+    count_drop = (previous_raw[..., STOCKS].round() - next_raw[..., STOCKS].round()).clamp(0, 1)
+    stock_lost = torch.maximum(count_drop, knocked_out(previous_action, next_action))
     value = damage_scale * (damage[:, 1] - damage[:, 0]) + stock_value * (stock_lost[:, 1] - stock_lost[:, 0])
     return value, damage, stock_lost
 
@@ -89,8 +100,12 @@ def swap(tensor: torch.Tensor, player_dim: int) -> torch.Tensor:
 
 def imagine(world: WorldModel, agent: MeleePolicy, opponent: MeleePolicy, batch: dict, context: int,
             horizon: int, device: torch.device, temperature: float = 1.0, opponent_temperature: float = 1.0,
-            damage_scale: float = 0.01, stock_value: float = 1.0) -> dict[str, torch.Tensor]:
+            damage_scale: float = 0.01, stock_value: float = 1.0, agent_inputs: torch.Tensor | None = None,
+            opponent_inputs: torch.Tensor | None = None) -> dict[str, torch.Tensor]:
     """Roll out `horizon` imagined frames. Gradients flow only through the agent's outputs.
+
+    agent_inputs / opponent_inputs [B, H, 12], when given, replace that side's choices with
+    recorded inputs (e.g. the real player's, from the replay) instead of sampling its policy.
 
     Returns per-step tensors [B, H]: log_prob, reward, alive (1 until the episode ends), kl (agent
     vs reference), damage_dealt, damage_taken, stocks_taken, stocks_lost; and features [B, H+1, F]
@@ -133,10 +148,12 @@ def imagine(world: WorldModel, agent: MeleePolicy, opponent: MeleePolicy, batch:
                                    "stocks_taken", "stocks_lost")}
     features = [agent_out["features"][:, -1]]
 
-    for _ in range(horizon):
+    for step in range(horizon):
         with torch.no_grad():
-            agent_input = sample_controller(agent_out, temperature)
-            opponent_input = sample_controller(opponent_out, opponent_temperature)
+            agent_input = (agent_inputs[:, step:step + 1] if agent_inputs is not None
+                           else sample_controller(agent_out, temperature))
+            opponent_input = (opponent_inputs[:, step:step + 1] if opponent_inputs is not None
+                              else sample_controller(opponent_out, opponent_temperature))
         records["log_prob"].append(log_prob(agent_out, agent_input)[:, -1])
         records["kl"].append(kl_divergence(agent_out, reference_out)[:, -1])
         inputs = torch.stack([agent_input, opponent_input], dim=2)  # [B, 1, 2, 12]
@@ -150,7 +167,8 @@ def imagine(world: WorldModel, agent: MeleePolicy, opponent: MeleePolicy, batch:
                                    world.kinematic).clamp(-20, 20)
             following_action = output["action_logits"].argmax(-1)
             value, damage, stock_lost = reward(current[:, 0] * world.std + world.mean,
-                                               following[:, 0] * world.std + world.mean, damage_scale, stock_value)
+                                               following[:, 0] * world.std + world.mean, current_action[:, 0],
+                                               following_action[:, 0], damage_scale, stock_value)
 
         records["alive"].append(alive)
         records["reward"].append(value * alive)

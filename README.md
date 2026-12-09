@@ -388,6 +388,33 @@ Same data and stable recipe as the 14K runs above, but with 60-step rollouts (`-
 - **Evaluation:** the agent and the unchanged behavior-cloned policy play the same fixed validation starts with the same seed, so any difference is what RL added inside the dream.
 - **Smoke run** (400 replays, 60 updates): the end-to-end loop works. Return per 60-frame episode went from −0.002 to +0.0015, about 0.1 percent of net damage, while KL from the behavior-cloned policy stayed around 0.001. The first full run is training.
 
+**KO signal fix:** The world model predicts action states much better than the stock count. In the dream, a character falls off the stage, enters `DEAD_DOWN` and respawns, but the stock count never drops. In 300 real replays, every one of 1,826 stock losses happens on the exact frame the player enters a `DEAD_*` action state (0–10). The reward, the replay test and the game now count a stock as lost when a player enters a death state (or the count drops).
+- **Negative — first RL run:** It never saw a KO (0.0 stocks taken in every episode), so it was stopped and kept as `agent_v1_gru20k_next_no_ko_reward`. It is retraining with the fixed reward.
+
+**Replay-opponent test (`src/eval_agent.py`):** The opponent replays a real player's recorded inputs in the dream (it does not react). The agent's side is played by the real player's own recorded inputs, the behavior-cloned policy, or the RL agent. The test also scores the real outcome of the same frames from the replay, which measures how far the dream's reward can be trusted. Results on 4,096 test episodes (60 frames, both perspectives), per episode:
+
+| Agent's side | damage dealt | damage taken | stocks taken | stocks lost |
+|---|---|---|---|---|
+| Real player's inputs, in the dream | 2.99 | 2.92 | 0.0168 | 0.0190 |
+| Behavior-cloned policy, in the dream | 2.63 | 2.86 | 0.0159 | 0.0198 |
+| What really happened (replay) | 2.20 | 2.20 | 0.0181 | 0.0181 |
+
+- **Improvement — the dream's reward is trustworthy:** For the same real inputs, the dream's per-episode return correlates 0.82 with the real outcome (0.25 before the KO fix). KOs dominate the return, and the dream's KO rate (0.0168 per episode) is within 8% of the real one (0.0181).
+- **Negative — damage is inflated:** The dream deals 36% more damage than really happened (2.99 vs 2.20 for the same inputs; per-episode correlation 0.67). An agent could farm this, so damage is weighted 100× less than a stock.
+- An early RL checkpoint trained on the broken reward still dealt more dream damage than the real player against the same recording (3.67 vs 3.01). This is a first sign that RL finds whatever the reward pays for.
+
+## Play Against the Dream (`src/play.py`)
+
+A browser game: you take over player 1 from a real moment in a real replay, and the AI (RL agent or behavior-cloned policy) plays player 2. Every frame, at 60 frames per second, the server feeds both inputs to the world model and draws its prediction: stage lines, the two characters as capsules with facing, action-state labels, a shield bubble, and percent, stocks and jumps. Nothing runs the real game. The round ends at the first KO, because respawns are not modelled.
+
+```bash
+CUDA_VISIBLE_DEVICES=4 python -m src.play --world-model runs/<world model>/best.pt \
+    --policy runs/policy_20k/best.pt [--agent runs/<agent>/latest.pt] --port 8765
+ssh -L 8765:localhost:8765 <server>    # from your laptop, then open http://localhost:8765
+```
+
+**Controls:** WASD to move (hold Q to tilt), J for A, K for B, Space to jump, L to shield, U to grab, arrow keys for the C-stick, R for a new round, P to pause. Browser gamepads also work. Stage geometry is approximate. The server holds a steady 60 frames per second on one GPU.
+
 ## Reproducibility
 
 Use deterministic replay sampling and replay-name hashing for split assignment. Save checkpoints in `runs/`, retain configuration with each experiment, and never commit raw replay or training artifacts.

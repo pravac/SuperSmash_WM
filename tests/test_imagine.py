@@ -13,9 +13,13 @@ def raw(percent0=0.0, percent1=0.0, stocks0=4.0, stocks1=4.0):
 
 
 def test_reward_counts_damage_and_stocks():
-    value, damage, lost = reward(raw(10, 20), raw(15, 32))
+    standing = torch.tensor([[14, 14]])
+    value, damage, lost = reward(raw(10, 20), raw(15, 32), standing, standing)
     assert torch.allclose(value, torch.tensor([0.01 * (12 - 5)]))
-    value, _, lost = reward(raw(50, 120, 4, 4), raw(50, 0, 4, 3))
+    value, _, lost = reward(raw(50, 120, 4, 4), raw(50, 0, 4, 3), standing, standing)
+    assert lost.tolist() == [[0.0, 1.0]] and torch.allclose(value, torch.tensor([1.0]))
+    # KO'd: the opponent enters DEAD_DOWN (action 0) while the stock count has not changed yet
+    value, _, lost = reward(raw(50, 120), raw(50, 120), standing, torch.tensor([[14, 0]]))
     assert lost.tolist() == [[0.0, 1.0]] and torch.allclose(value, torch.tensor([1.0]))
 
 
