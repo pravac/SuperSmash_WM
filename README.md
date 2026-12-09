@@ -373,6 +373,21 @@ Gaps are mean distance between dream and real positions, in game units (a charac
 - **Impact:** RL episodes are 1 s long and restart from real states, inside the accurate range. Playing a whole match in the dream is not reliable yet.
 - **Next:** `--sequence-length` allows longer training windows. A GRU with 300-frame windows (60 frames of context, 240 rollout steps, i.e. 4 s of its own predictions) is training. Earlier 90-step rollouts failed only because a 120-frame window left 30 frames of context.
 
+**Result — 5-second training windows (`gru20k_kin_seq300_roll240_mask_stable_tw3_next`, 14K replays, 8 epochs):** Long dreams improve a lot, at a cost to short ones. Median dream-vs-real gap on the same 200 clips (`src/eval_long.py`), with two guesses that use no model:
+
+| Median gap | 1 s | 2 s | 5 s | 10 s |
+|---|---|---|---|---|
+| Guess: stays where it started | 34.8 | 49.6 | 60.6 | 71.0 |
+| Guess: stage centre | 46.7 | 47.3 | 41.0 | 43.6 |
+| GRU roll60, 14K (1-second windows) | 9.5 | 22.3 | 44.5 | 76.4 |
+| GRU roll60, 68K (1-second windows) | **8.3** | 17.7 | 37.2 | 52.2 |
+| **GRU roll240, 14K (5-second windows)** | 12.8 | 17.8 | **21.4** | **23.2** |
+
+- **Improvement — long dreams:** 10-second drift falls 3.3× (76 → 23) against the same-data model, and the gap almost stops growing after 2 s. This is not hedging: the dreamed characters stay as spread out around the stage as the real ones (median 41 vs 44 units from centre at 10 s).
+- **Negative — the 1-second-window models are worse than a constant guess after about 5 s.** The 68K model's dream drifts outward (57.7 units from centre at 10 s vs 43.6 real), so "stage centre" beats it at 10 s (43.6 vs 52.2).
+- **Negative — short horizons get worse:** On the 78-replay test, 10-frame error is 5.34 vs 3.46 (−54%) and 60-frame 18.70 vs 17.43 (−7%). The 0.2–1 s gaps above are also higher. The 1-frame error is unchanged (0.56).
+- **Next:** `--init-from` (new) starts training from an existing checkpoint's weights with a fresh optimizer and schedule. The 68K roll60 model is being fine-tuned on 5-second windows for 2 epochs, aiming for both the full model's short-range accuracy and long-window stability.
+
 ## Full Dataset (68K Replays)
 
 GRU roll60 + mask, stable recipe, 6 epochs on 54,224 training replays (about 2 h per epoch):
