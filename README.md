@@ -507,6 +507,26 @@ ssh -L 8765:localhost:8765 <server>    # from your laptop, then open http://loca
 
 **Controls:** WASD to move (hold Q to tilt), J for A, K for B, Space to jump, L to shield, U to grab, arrow keys for the C-stick, R for a new round, P to pause. Browser gamepads also work. Stage geometry is approximate. The server holds a steady 60 frames per second on one GPU.
 
+**What the AI is thinking:** Below the game, each AI-controlled character gets a panel, redrawn every frame:
+- A probability cloud for where it will push the main stick and C-stick, with a ring on what it actually pressed.
+- The chance of pressing each button. For the RL agent, a tick marks what the imitation policy would do in the same spot, so you can see what RL changed.
+- A one-line "most likely input" summary.
+- For the RL agent, its **outlook**: the value head's estimate of its score over roughly the next second (1% damage = 1 point, a stock = 100), plotted over the last 3 seconds.
+- For the RL agent, how far it departs from human play right now: the per-frame KL divergence to the imitation policy, which training kept near 0.03 on average.
+
+The imitation policy runs alongside the RL agent on the same inputs to provide this comparison.
+
+## Training Dashboard (`/dashboard`)
+
+The play server also serves a dashboard at `/dashboard` (`src/dashboard.py`, `src/dashboard.html`), refreshed every 30 seconds. It reads only files the training scripts already write (`args.json`, `metrics.jsonl`, `train.log`, `eval_*.json`, pid files) and `nvidia-smi`, and shows:
+- What each allowed GPU is running, with progress and a time-left estimate from the pace since the process started.
+- A training-loss curve for every live run.
+- A world-model leaderboard (1/10/60-frame error, uplift, move accuracy, fields beating the baseline, 10-second drift).
+- The dream-vs-real drift curve.
+- RL fighters' return and stocks lost over training, and the replay-opponent table.
+
+Charts have hover tooltips, a table view, and a dark mode.
+
 ## Reproducibility
 
 Use deterministic replay sampling and replay-name hashing for split assignment. Save checkpoints in `runs/`, retain configuration with each experiment, and never commit raw replay or training artifacts.
