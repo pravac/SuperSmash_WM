@@ -223,7 +223,7 @@ def collect() -> dict:
         cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
         flags = [part.decode() for part in cmdline]
         game = {flag.lstrip("-"): flags[i + 1] for i, flag in enumerate(flags[:-1])
-                if flag in ("--world-model", "--agent", "--policy")}
+                if flag in ("--world-model", "--watch-world-model", "--agent", "--policy")}
     except (OSError, ValueError, IndexError):
         pass
     return {"time": time.time(), "runs": runs, "gpus": gpu_table(), "game": game}

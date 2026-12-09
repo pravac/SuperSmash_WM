@@ -531,6 +531,8 @@ ssh -L 8765:localhost:8765 <server>    # from your laptop, then open http://loca
 
 The imitation policy runs alongside the RL agent on the same inputs to provide this comparison.
 
+**Separate world model for the dream-vs-real check:** `--watch-world-model` sets the model for the "check the dream" mode only. The server now uses the 5-second-window GRU there (10-second drift 23 vs 52). Play and AI-vs-AI modes keep the 68K roll60 model the RL fighter trained in.
+
 ## Training Dashboard (`/dashboard`)
 
 The play server also serves a dashboard at `/dashboard` (`src/dashboard.py`, `src/dashboard.html`), refreshed every 30 seconds. It reads only files the training scripts already write (`args.json`, `metrics.jsonl`, `train.log`, `eval_*.json`, pid files) and `nvidia-smi`, and shows:

@@ -202,7 +202,8 @@ function render(d) {
     gpus.append(card);
   }
   document.getElementById("game").textContent = d.game
-    ? `The game uses world model ${short(gameName(inGame["world-model"]))} and RL fighter ${short(gameName(inGame.agent) || "none")}.` : "The game server is not running.";
+    ? `The game uses world model ${short(gameName(inGame["world-model"]))} and RL fighter ${short(gameName(inGame.agent) || "none")}` +
+      (inGame["watch-world-model"] ? `; the dream-vs-real check uses ${short(gameName(inGame["watch-world-model"]))}.` : ".") : "The game server is not running.";
 
   const curves = document.getElementById("curves"); curves.replaceChildren();
   for (const r of live) {
