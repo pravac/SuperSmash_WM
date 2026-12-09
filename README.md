@@ -459,6 +459,19 @@ GRU roll60 + mask, stable recipe, 6 epochs on 54,224 training replays (about 2 h
 - **Improvement — RL beats imitation and the real player, in the dream:** The RL agent loses 24% fewer stocks than the behavior-cloned policy it started from (0.0154 vs 0.0203), 19% fewer than the real player did in the same spots, and deals 18% more damage. It mostly learned to survive.
 - **Improvement — still human-like:** KL from the behavior-cloned policy stayed small (0.019 per frame).
 - **Negative — no better at taking stocks:** Stocks taken are unchanged (0.0156 vs 0.0164). Part of the damage gain may come from the dream's inflated damage. Against the behavior-cloned opponent on validation starts, return went from −0.0079 to +0.0055.
+**RL agent in the full-dataset world model (`agent_v3_gru_full`):** 2,000 updates on `gru_full_kin_roll60_mask_stable`, starting from the 68K-replay behavior-cloned policy. Replay-opponent test on 8,192 test episodes:
+
+| Against a real player's recorded inputs | return | damage dealt | damage taken | stocks taken | stocks lost |
+|---|---|---|---|---|---|
+| Real player's own inputs | −0.0004 | 3.11 | 3.07 | 0.0170 | 0.0178 |
+| Behavior-cloned policy | −0.0066 | 2.70 | 2.94 | 0.0159 | 0.0201 |
+| **RL agent** | **0.0000** | **3.15** | 2.89 | 0.0160 | **0.0186** |
+| What really happened (replay) | 0 | 2.22 | 2.22 | 0.0178 | 0.0178 |
+
+- **Improvement — dream return is slightly more trustworthy:** The dream-vs-real return correlation rises to 0.84 (from 0.82).
+- **Negative — damage still inflated:** The dream deals 40% more damage than really happened (3.11 vs 2.22 for the same inputs; per-episode correlation 0.74), no better than before, so damage stays down-weighted.
+- **Negative — smaller RL gain:** The agent beats the behavior-cloned policy (return 0.0000 vs −0.0066, 7% fewer stocks lost, 17% more damage) but only ties the real player, and loses ground versus `agent_v2` (24% fewer stocks lost). It had fewer updates (2,000 vs 3,000), and a more accurate world model leaves fewer dream quirks to exploit, so part of `agent_v2`'s edge was probably not real. Against the behavior-cloned opponent on validation starts, return went from +0.0021 to +0.0075.
+
 - **Caveat:** These results are inside the dream. Real-game transfer is untested because no Melee ISO is available.
 
 ## Play Against the Dream (`src/play.py`)
