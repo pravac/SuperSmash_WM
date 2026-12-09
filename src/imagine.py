@@ -1,0 +1,173 @@
+"""Dreaming: let an agent fight inside the world model.
+
+One imagined episode:
+1. Take a real 120-frame window from a replay. The first `context` frames are real history: the
+   world model and both policies read them to build up their memory (burn-in).
+2. From there, every frame:
+   - the agent (player 0) and the opponent (player 1) each choose their next controller input
+     from what they see; neither sees the other's controller,
+   - the world model predicts the next frame from both inputs,
+   - the agent gets a reward from the change: damage dealt minus damage taken, plus or minus a
+     larger amount per stock.
+3. The episode ends after `horizon` frames, or at the first stock lost by either player: the
+   world model was not trained on respawns (see --max-speed), so nothing after one is trusted.
+
+The world model and opponent are frozen. The opponent is the behavior-cloned policy, so from the
+agent's point of view it is part of the environment. A frozen copy of the same policy (the
+"reference") also watches the agent's view; the RL loss keeps the agent close to it (KL penalty)
+so it stays human-like and has less room to exploit world-model errors.
+
+Timing matches live play: after frame t, each player picks its input for frame t+1. A world model
+trained with --input-next consumes that input to predict frame t+1; an older one consumes the
+input of frame t (a one-frame lag).
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import torch
+
+from src.dynamics import next_state
+from src.model import MeleeWorldModel
+from src.policy import MeleePolicy, kl_divergence, log_prob, sample_controller
+
+PERCENT = 4
+STOCKS = 10
+
+
+@dataclass
+class WorldModel:
+    model: MeleeWorldModel
+    mean: torch.Tensor
+    std: torch.Tensor
+    delta_scale: torch.Tensor
+    kinematic: bool
+    input_next: bool
+
+
+def load_world_model(path: str | Path, device: torch.device) -> WorldModel:
+    path = Path(path)
+    checkpoint = torch.load(path, map_location=device, weights_only=True)
+    stats = json.loads((path.parent / "stats.json").read_text())
+    target_config = checkpoint.get("target_config", {})
+    model = MeleeWorldModel(**checkpoint["model_config"]).to(device).eval()
+    model.load_state_dict(checkpoint["model"])
+    model.requires_grad_(False)
+    mean = torch.tensor(stats["mean"], device=device)
+    std = torch.tensor(stats["std"], device=device)
+    scale = torch.tensor(stats["delta_std"], device=device) if target_config.get("delta_norm") else torch.ones_like(std)
+    return WorldModel(model, mean, std, scale, target_config.get("kinematic", False),
+                      target_config.get("input_next", False))
+
+
+def load_policy(path: str | Path, device: torch.device) -> MeleePolicy:
+    checkpoint = torch.load(path, map_location=device, weights_only=True)
+    policy = MeleePolicy(**checkpoint["model_config"]).to(device)
+    policy.load_state_dict(checkpoint["model"])
+    return policy
+
+
+def reward(previous_raw: torch.Tensor, next_raw: torch.Tensor, damage_scale: float = 0.01,
+           stock_value: float = 1.0) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Agent (player 0) reward for one frame. Inputs [B, 2, 12] raw states.
+
+    Returns (reward [B], damage [B, 2] percent each player took, stock_lost [B, 2]).
+    Percent drops to 0 when a stock is lost, so only increases count as damage.
+    """
+    damage = (next_raw[..., PERCENT] - previous_raw[..., PERCENT]).clamp(0, 60)
+    stock_lost = (previous_raw[..., STOCKS].round() - next_raw[..., STOCKS].round()).clamp(0, 1)
+    value = damage_scale * (damage[:, 1] - damage[:, 0]) + stock_value * (stock_lost[:, 1] - stock_lost[:, 0])
+    return value, damage, stock_lost
+
+
+def swap(tensor: torch.Tensor, player_dim: int) -> torch.Tensor:
+    return tensor.flip(player_dim)
+
+
+def imagine(world: WorldModel, agent: MeleePolicy, opponent: MeleePolicy, batch: dict, context: int,
+            horizon: int, device: torch.device, temperature: float = 1.0, opponent_temperature: float = 1.0,
+            damage_scale: float = 0.01, stock_value: float = 1.0) -> dict[str, torch.Tensor]:
+    """Roll out `horizon` imagined frames. Gradients flow only through the agent's outputs.
+
+    Returns per-step tensors [B, H]: log_prob, reward, alive (1 until the episode ends), kl (agent
+    vs reference), damage_dealt, damage_taken, stocks_taken, stocks_lost; and features [B, H+1, F]
+    (the agent's memory at each decision, plus one after the last frame for bootstrapping).
+    """
+    state_raw = batch["state"].to(device)
+    controller = batch["input"].to(device)
+    action = batch["action"].to(device).long()
+    character = batch["character"].to(device)
+    stage = batch["stage"].to(device)
+    state = (state_raw - world.mean) / world.std
+
+    def views(frames_state, frames_action, own_input, opponent_input):
+        agent_view = (frames_state, frames_action, own_input, character, stage)
+        opponent_view = (swap(frames_state, 2), swap(frames_action, 2), opponent_input, swap(character, 1), stage)
+        return agent_view, opponent_view
+
+    # Burn-in on real history. Memory up to frame context-2 needs no gradient.
+    with torch.no_grad():
+        agent_view, opponent_view = views(state[:, :context - 1], action[:, :context - 1],
+                                          controller[:, :context - 1, 0], controller[:, :context - 1, 1])
+        agent_hidden = agent(*agent_view)["hidden"]
+        reference_hidden = opponent(*agent_view)["hidden"]
+        opponent_hidden = opponent(*opponent_view)["hidden"]
+        offset = 1 if world.input_next else 0
+        world_hidden = world.model(state[:, :context - 1], controller[:, offset:context - 1 + offset],
+                                   action=action[:, :context - 1], character=character, stage=stage)["hidden"]
+
+    last = slice(context - 1, context)
+    agent_view, opponent_view = views(state[:, last], action[:, last], controller[:, last, 0], controller[:, last, 1])
+    agent_out = agent(*agent_view, hidden=agent_hidden)
+    with torch.no_grad():
+        reference_out = opponent(*agent_view, hidden=reference_hidden)
+        opponent_out = opponent(*opponent_view, hidden=opponent_hidden)
+
+    current, current_action = state[:, last], action[:, last]
+    previous_inputs = controller[:, last]
+    alive = torch.ones(state.shape[0], device=device)
+    records = {key: [] for key in ("log_prob", "reward", "alive", "kl", "damage_dealt", "damage_taken",
+                                   "stocks_taken", "stocks_lost")}
+    features = [agent_out["features"][:, -1]]
+
+    for _ in range(horizon):
+        with torch.no_grad():
+            agent_input = sample_controller(agent_out, temperature)
+            opponent_input = sample_controller(opponent_out, opponent_temperature)
+        records["log_prob"].append(log_prob(agent_out, agent_input)[:, -1])
+        records["kl"].append(kl_divergence(agent_out, reference_out)[:, -1])
+        inputs = torch.stack([agent_input, opponent_input], dim=2)  # [B, 1, 2, 12]
+
+        with torch.no_grad():
+            world_input = inputs if world.input_next else previous_inputs
+            output = world.model(current, world_input, world_hidden, action=current_action,
+                                 character=character, stage=stage)
+            world_hidden = output["hidden"]
+            following = next_state(current, output["state_delta"], world.mean, world.std, world.delta_scale,
+                                   world.kinematic).clamp(-20, 20)
+            following_action = output["action_logits"].argmax(-1)
+            value, damage, stock_lost = reward(current[:, 0] * world.std + world.mean,
+                                               following[:, 0] * world.std + world.mean, damage_scale, stock_value)
+
+        records["alive"].append(alive)
+        records["reward"].append(value * alive)
+        records["damage_dealt"].append(damage[:, 1] * alive)
+        records["damage_taken"].append(damage[:, 0] * alive)
+        records["stocks_taken"].append(stock_lost[:, 1] * alive)
+        records["stocks_lost"].append(stock_lost[:, 0] * alive)
+        alive = alive * (stock_lost.sum(-1) == 0).float()
+
+        current, current_action, previous_inputs = following, following_action, inputs
+        agent_view, opponent_view = views(current, current_action, agent_input, opponent_input)
+        agent_out = agent(*agent_view, hidden=agent_out["hidden"])
+        features.append(agent_out["features"][:, -1])
+        with torch.no_grad():
+            reference_out = opponent(*agent_view, hidden=reference_out["hidden"])
+            opponent_out = opponent(*opponent_view, hidden=opponent_out["hidden"])
+
+    result = {key: torch.stack(values, dim=1) for key, values in records.items()}
+    result["features"] = torch.stack(features, dim=1)
+    return result
