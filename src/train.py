@@ -165,6 +165,8 @@ def main() -> None:
                         help="Clamp the fed-back normalized state to +/- this many std during rollout training")
     parser.add_argument("--lr-schedule", choices=("constant", "cosine"), default="constant",
                         help="cosine: linear warmup over the first 2%% of steps, then cosine decay to 5%%")
+    parser.add_argument("--sequence-length", type=int, default=120,
+                        help="Frames per training window (the first sequence-length minus rollout-steps are teacher-forced context)")
     parser.add_argument("--input-next", action="store_true",
                         help="Feed the input that produces the predicted frame (recorded at t+1) instead of the one at t")
     parser.add_argument("--max-speed", type=float,
@@ -194,8 +196,9 @@ def main() -> None:
     std = torch.tensor(stats["std"], dtype=torch.float32).to(device)
     delta_scale = delta_scale.to(device)
 
-    train_loader = DataLoader(SequenceDataset(train_files), batch_size=args.batch_size, shuffle=True)
-    val_loader = DataLoader(SequenceDataset(val_files), batch_size=args.batch_size) if val_files else None
+    windows = {"sequence_length": args.sequence_length, "window_stride": args.sequence_length}
+    train_loader = DataLoader(SequenceDataset(train_files, **windows), batch_size=args.batch_size, shuffle=True)
+    val_loader = DataLoader(SequenceDataset(val_files, **windows), batch_size=args.batch_size) if val_files else None
 
     largest_action = max(
         int(replay["action"].max())
