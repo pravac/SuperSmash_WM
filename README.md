@@ -426,6 +426,13 @@ CUDA_VISIBLE_DEVICES=4 python -m src.play --world-model runs/<world model>/best.
 ssh -L 8765:localhost:8765 <server>    # from your laptop, then open http://localhost:8765
 ```
 
+**Modes** (buttons at the top of the page):
+- **Play vs RL agent:** you control player 1.
+- **Watch: RL agent vs imitation:** both sides are AI, and a new round starts after each KO.
+- **Check the dream vs the real game:** both sides replay the real recorded inputs, and the real characters are drawn as dashed outlines beside the dream's prediction, with a live "units apart" readout. It needs no Melee experience to judge.
+
+**Readability without Melee's art:** shapes encode the predicted action state. Crouches and landings squash, tumble spins, knockdowns lie flat, attacks flash a hitbox in their direction (bigger for smash attacks, a ring for neutral air), shields show a bubble sized by shield health, dodges are translucent, KO'd characters fade, and each character has a rough relative size. A gamepad works only when the page runs in your own browser (the code-server `/proxy/8765/` route), not through the remote desktop.
+
 **Controls:** WASD to move (hold Q to tilt), J for A, K for B, Space to jump, L to shield, U to grab, arrow keys for the C-stick, R for a new round, P to pause. Browser gamepads also work. Stage geometry is approximate. The server holds a steady 60 frames per second on one GPU.
 
 ## Reproducibility
