@@ -403,6 +403,19 @@ Same data and stable recipe as the 14K runs above, but with 60-step rollouts (`-
 - **Negative — damage is inflated:** The dream deals 36% more damage than really happened (2.99 vs 2.20 for the same inputs; per-episode correlation 0.67). An agent could farm this, so damage is weighted 100× less than a stock.
 - An early RL checkpoint trained on the broken reward still dealt more dream damage than the real player against the same recording (3.67 vs 3.01). This is a first sign that RL finds whatever the reward pays for.
 
+**First RL agent with the KO reward (`agent_v2_gru20k_next`):** 3,000 actor-critic updates of 256 dreamed 60-frame episodes, on the input-timing-fixed GRU world model, about 1.5 hours on one GPU.
+
+| Against a real player's recorded inputs (4,096 test episodes) | return | damage dealt | damage taken | stocks taken | stocks lost |
+|---|---|---|---|---|---|
+| Real player's own inputs | −0.0015 | 2.99 | 2.92 | 0.0168 | 0.0190 |
+| Behavior-cloned policy | −0.0053 | 2.66 | 2.80 | 0.0164 | 0.0203 |
+| **RL agent** | **+0.0036** | **3.14** | 2.81 | 0.0156 | **0.0154** |
+
+- **Improvement — RL beats imitation and the real player, in the dream:** The RL agent loses 24% fewer stocks than the behavior-cloned policy it started from (0.0154 vs 0.0203), 19% fewer than the real player did in the same spots, and deals 18% more damage. It mostly learned to survive.
+- **Improvement — still human-like:** KL from the behavior-cloned policy stayed small (0.019 per frame).
+- **Negative — no better at taking stocks:** Stocks taken are unchanged (0.0156 vs 0.0164). Part of the damage gain may come from the dream's inflated damage. Against the behavior-cloned opponent on validation starts, return went from −0.0079 to +0.0055.
+- **Caveat:** These results are inside the dream. Real-game transfer is untested because no Melee ISO is available.
+
 ## Play Against the Dream (`src/play.py`)
 
 A browser game: you take over player 1 from a real moment in a real replay, and the AI (RL agent or behavior-cloned policy) plays player 2. Every frame, at 60 frames per second, the server feeds both inputs to the world model and draws its prediction: stage lines, the two characters as capsules with facing, action-state labels, a shield bubble, and percent, stocks and jumps. Nothing runs the real game. The round ends at the first KO, because respawns are not modelled.
