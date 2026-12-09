@@ -4,12 +4,16 @@
 <meta charset="utf-8">
 <title>Dream Melee</title>
 <style>
-  :root { --ink: #1f1f1f; --ink-2: #6b6b6b; --surface: #fafafa; --rule: #e6e6e6; --you: #257de0; --ai: #f47230; }
+  :root { --ink: #1f1f1f; --ink-2: #6b6b6b; --surface: #fafafa; --rule: #e6e6e6; --p0: #257de0; --p1: #f47230; }
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; color: var(--ink); background: var(--surface); }
-  main { max-width: 980px; margin: 24px auto; padding: 0 10px; }
+  main { max-width: 980px; margin: 20px auto; padding: 0 10px; }
   h1 { font-size: 20px; margin: 0 0 4px; }
-  .sub { color: var(--ink-2); margin: 0 0 12px; }
+  .sub { color: var(--ink-2); margin: 0 0 10px; }
+  .modes { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .modes button { font: inherit; border: 1px solid var(--rule); background: #fff; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+  .modes button[aria-pressed="true"] { border-color: var(--ink); font-weight: 600; }
+  #explain { color: var(--ink-2); margin: 0 0 10px; min-height: 20px; }
   canvas { display: block; width: 100%; background: #fff; border: 1px solid var(--rule); border-radius: 8px; }
   .hud { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
   .card { background: #fff; border: 1px solid var(--rule); border-radius: 8px; padding: 10px 14px; display: flex; align-items: center; gap: 12px; }
@@ -17,96 +21,176 @@
   .who { font-weight: 600; }
   .detail { color: var(--ink-2); font-size: 12px; }
   .percent { margin-left: auto; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; color: var(--ink-2); font-size: 13px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; color: var(--ink-2); font-size: 13px; align-items: center; }
   kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: #fff; color: var(--ink); }
-  button { font: inherit; border: 1px solid var(--rule); background: #fff; border-radius: 6px; padding: 4px 12px; cursor: pointer; }
   #status { margin-left: auto; }
 </style>
 </head>
 <body>
 <main>
   <h1>Dream Melee</h1>
-  <p class="sub">Everything you see is the world model's prediction, frame by frame. You take over player 1 from a real moment in a real replay; the AI plays player 2.</p>
+  <p class="sub">Everything solid on screen is the world model's prediction, frame by frame. Shapes stand in for characters; the label above each one is the move the model thinks it is doing.</p>
+  <div class="modes" role="group" aria-label="Mode">
+    <button data-mode="play">Play vs RL agent</button>
+    <button data-mode="ai">Watch: RL agent vs imitation</button>
+    <button data-mode="watch">Check the dream vs the real game</button>
+  </div>
+  <p id="explain"></p>
   <canvas id="view" width="960" height="560" aria-label="Predicted game view"></canvas>
   <div class="hud">
-    <div class="card"><div class="swatch" style="background:var(--you)"></div><div><div class="who" id="p0name">You</div><div class="detail" id="p0detail"></div></div><div class="percent" id="p0pct">0%</div></div>
-    <div class="card"><div class="swatch" style="background:var(--ai)"></div><div><div class="who" id="p1name">AI</div><div class="detail" id="p1detail"></div></div><div class="percent" id="p1pct">0%</div></div>
+    <div class="card"><div class="swatch" style="background:var(--p0)"></div><div><div class="who" id="p0name"></div><div class="detail" id="p0detail"></div></div><div class="percent" id="p0pct">0%</div></div>
+    <div class="card"><div class="swatch" style="background:var(--p1)"></div><div><div class="who" id="p1name"></div><div class="detail" id="p1detail"></div></div><div class="percent" id="p1pct">0%</div></div>
+  </div>
+  <div class="bar" id="controls">
+    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move (hold <kbd>Q</kbd> to tilt)</span>
+    <span><kbd>J</kbd> attack</span><span><kbd>K</kbd> special</span><span><kbd>Space</kbd> jump</span>
+    <span><kbd>L</kbd> shield</span><span><kbd>U</kbd> grab</span><span>arrows: smash attacks</span>
   </div>
   <div class="bar">
-    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move (hold <kbd>Q</kbd> to tilt)</span>
-    <span><kbd>J</kbd> A attack</span><span><kbd>K</kbd> B special</span><span><kbd>Space</kbd> jump</span>
-    <span><kbd>L</kbd> shield</span><span><kbd>U</kbd> grab</span><span>arrows: C-stick smash</span>
-    <span><kbd>R</kbd> new round</span><span><kbd>P</kbd> pause</span><span>gamepads work too</span>
-    <button id="reset">New round</button>
+    <span><kbd>R</kbd> new round</span><span><kbd>P</kbd> pause</span>
     <span id="status">connecting…</span>
   </div>
 </main>
 <script>
 const STAGES = {  // approximate geometry in game units: main stage half-width, platforms [x1, x2, y]
-  2:  { main: 63.35, platforms: [[-49.5, -21, 22], [21, 49.5, 22], [-14.25, 14.25, 42.75]] },  // Fountain of Dreams (side platforms move)
-  3:  { main: 87.75, platforms: [[-55, -25, 25], [25, 55, 25]] },                               // Pokemon Stadium
-  8:  { main: 56,    platforms: [[-59.5, -28, 23.45], [28, 59.5, 23.45], [-15.75, 15.75, 42]] }, // Yoshi's Story
-  28: { main: 77.27, platforms: [[-61.4, -30.7, 30.24], [30.7, 61.4, 30.24], [-19, 19, 51.43]] }, // Dream Land
-  31: { main: 68.4,  platforms: [[-57.6, -20, 27.2], [20, 57.6, 27.2], [-18.8, 18.8, 54.4]] },   // Battlefield
-  32: { main: 85.57, platforms: [] },                                                            // Final Destination
+  2:  { main: 63.35, platforms: [[-49.5, -21, 22], [21, 49.5, 22], [-14.25, 14.25, 42.75]] },
+  3:  { main: 87.75, platforms: [[-55, -25, 25], [25, 55, 25]] },
+  8:  { main: 56,    platforms: [[-59.5, -28, 23.45], [28, 59.5, 23.45], [-15.75, 15.75, 42]] },
+  28: { main: 77.27, platforms: [[-61.4, -30.7, 30.24], [30.7, 61.4, 30.24], [-19, 19, 51.43]] },
+  31: { main: 68.4,  platforms: [[-57.6, -20, 27.2], [20, 57.6, 27.2], [-18.8, 18.8, 54.4]] },
+  32: { main: 85.57, platforms: [] },
 };
+const HEIGHT = { FOX: 11, FALCO: 12, MARTH: 15, SHEIK: 14, JIGGLYPUFF: 8, PEACH: 15, CAPTAIN_FALCON: 15,
+  ICE_CLIMBERS: 10, PIKACHU: 8, SAMUS: 15, GANONDORF: 16, LUIGI: 14, MARIO: 12, DR_MARIO: 12, YOSHI: 13,
+  DONKEY_KONG: 16, LINK: 15, YOUNG_LINK: 12, ZELDA: 15, ROY: 15, MEWTWO: 16, GAME_AND_WATCH: 12, NESS: 10,
+  KIRBY: 8, BOWSER: 18, PICHU: 7 };
+const ROUND = new Set(["JIGGLYPUFF", "KIRBY", "PIKACHU", "PICHU"]);
 const COLORS = ["#257de0", "#f47230"];
+const EXPLAIN = {
+  play: "You control the blue character (from a real moment in a real game); the RL agent controls orange. The round ends at the first KO.",
+  ai: "The RL agent (blue) fights the imitation model (orange) entirely inside the dream. A new round starts after each KO.",
+  watch: "Both characters replay what the real players pressed. Dashed outlines show where the characters really were; solid shapes are the dream's prediction. The closer they stay, the better the world model.",
+};
 const canvas = document.getElementById("view"), ctx = canvas.getContext("2d");
 const VIEW = { left: -120, right: 120, bottom: -45, top: 95 };
 const sx = x => (x - VIEW.left) / (VIEW.right - VIEW.left) * canvas.width;
 const sy = y => (VIEW.top - y) / (VIEW.top - VIEW.bottom) * canvas.height;
-const scale = canvas.width / (VIEW.right - VIEW.left);
+const U = canvas.width / (VIEW.right - VIEW.left);  // pixels per game unit
 
-let socket, last = null, frames = 0, lastCount = performance.now(), fps = 0;
+let mode = new URLSearchParams(location.search).get("mode") || "play";
+let socket, last = null, frames = 0, lastCount = performance.now();
 const keys = new Set();
+
+function setMode(next) {
+  mode = next;
+  document.querySelectorAll(".modes button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+  document.getElementById("explain").textContent = EXPLAIN[mode];
+  document.getElementById("controls").style.display = mode === "play" ? "flex" : "none";
+  if (socket) { socket.onclose = null; socket.close(); }
+  connect();
+}
 
 function connect() {
   const url = new URL("ws", location.href);  // relative, so it also works behind a /proxy/8765/ path
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  url.search = `mode=${mode}`;
   socket = new WebSocket(url);
   socket.onmessage = event => { last = JSON.parse(event.data); frames++; draw(); };
   socket.onclose = () => { document.getElementById("status").textContent = "disconnected, retrying…"; setTimeout(connect, 1000); };
+}
+
+function pose(p, frame) {
+  const a = p.action, h0 = HEIGHT[p.character] || 13;
+  const shape = { h: h0, w: ROUND.has(p.character) ? h0 : h0 * 0.5, angle: 0, alpha: 1, flash: null, bubble: false, lying: false };
+  if (a.startsWith("DEAD")) shape.alpha = 0.2;
+  else if (a.startsWith("REBIRTH")) shape.alpha = 0.5;
+  if (a.includes("SQUAT") || a.startsWith("KNEE_BEND") || a.startsWith("LANDING")) shape.h *= 0.65;
+  if (/^DOWN_|_DOWN_/.test(a) && !a.startsWith("DEAD")) shape.lying = true;
+  if (a.startsWith("DAMAGE_FLY") || a.startsWith("DAMAGE_FALL")) shape.angle = frame * 0.35;
+  else if (a.startsWith("DAMAGE")) shape.angle = -0.35 * p.facing;
+  else if (a.startsWith("DASH") || a.startsWith("RUN")) shape.angle = 0.18 * p.facing;
+  if (a.startsWith("ESCAPE")) shape.alpha = 0.35;
+  if (a.startsWith("GUARD")) shape.bubble = true;
+  if (a.startsWith("CATCH") || a.startsWith("THROW")) shape.flash = { dx: 1, dy: 0.5, r: 3 };
+  if (a.startsWith("ATTACK")) {
+    const big = /_4/.test(a) ? 6 : 4;
+    if (a.includes("_HI")) shape.flash = { dx: 0.3, dy: 1.3, r: big };
+    else if (a.includes("_LW")) shape.flash = { dx: 0.9, dy: -0.1, r: big };
+    else if (a.includes("AIR_B")) shape.flash = { dx: -1.1, dy: 0.5, r: big };
+    else if (a.includes("AIR_N")) shape.flash = { dx: 0, dy: 0.5, r: big + 3, ring: true };
+    else shape.flash = { dx: 1.1, dy: 0.5, r: big };
+  } else if (/^\d+$/.test(a) || a.startsWith("SPECIAL")) shape.flash = { dx: 0.8, dy: 0.6, r: 4, special: true };
+  return shape;
+}
+
+function body(x, y, s) {  // path of the character's capsule, standing on (x, y)
+  const w = s.w * U, h = s.h * U;
+  ctx.save(); ctx.translate(x, y - (s.lying ? w / 2 : h / 2)); ctx.rotate(s.angle);
+  ctx.beginPath();
+  if (s.lying) ctx.roundRect(-h / 2, -w / 2, h, w, w / 2); else ctx.roundRect(-w / 2, -h / 2, w, h, w / 2);
+  ctx.restore();
+}
+
+function drawPlayer(p, i, frame) {
+  const s = pose(p, frame), x = sx(p.x), y = sy(p.y), h = s.h * U;
+  ctx.globalAlpha = s.alpha;
+  if (s.bubble) {
+    ctx.beginPath(); ctx.fillStyle = COLORS[i] + "33";
+    ctx.arc(x, y - h / 2, (5 + Math.max(0, p.shield) / 60 * 6) * U, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = COLORS[i]; body(x, y, s); ctx.fill();
+  if (p.hitstun > 0) { ctx.strokeStyle = "#1f1f1f"; ctx.lineWidth = 2; ctx.stroke(); }
+  if (!s.lying && !s.angle) {  // facing marker
+    ctx.beginPath(); ctx.fillStyle = "#fff";
+    const ex = x + p.facing * s.w * U * 0.2, ey = y - h * 0.72;
+    ctx.moveTo(ex + p.facing * 5, ey); ctx.lineTo(ex - p.facing * 3, ey + 5); ctx.lineTo(ex - p.facing * 3, ey - 5); ctx.fill();
+  }
+  if (s.flash) {
+    const fx = x + p.facing * s.flash.dx * (s.w / 2 + s.flash.r) * U, fy = y - h * s.flash.dy;
+    ctx.beginPath(); ctx.arc(s.flash.ring ? x : fx, s.flash.ring ? y - h / 2 : fy, s.flash.r * U, 0, Math.PI * 2);
+    if (s.flash.ring) { ctx.strokeStyle = COLORS[i]; ctx.lineWidth = 3; ctx.stroke(); }
+    else { ctx.fillStyle = s.flash.special ? COLORS[i] + "55" : COLORS[i] + "88"; ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#1f1f1f"; ctx.textAlign = "center"; ctx.font = "600 12px system-ui";
+  ctx.fillText(p.label, x, y - h - 20);
+  ctx.font = "11px system-ui"; ctx.fillStyle = "#6b6b6b";
+  ctx.fillText(/^\d+$/.test(p.action) ? "special move" : p.action.toLowerCase().replaceAll("_", " "), x, y - h - 7);
+}
+
+function drawGhost(g, i, frame) {
+  ctx.setLineDash([5, 4]); ctx.lineWidth = 2; ctx.strokeStyle = COLORS[i];
+  body(sx(g.x), sy(g.y), pose(g, frame)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = "#6b6b6b"; ctx.font = "10px system-ui"; ctx.textAlign = "center";
+  ctx.fillText("real", sx(g.x), sy(g.y) + 13);
 }
 
 function draw() {
   const s = last; if (!s) return;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   const stage = STAGES[s.stage] || { main: 70, platforms: [] };
-  ctx.fillStyle = "#e9e9e9";
-  ctx.fillRect(sx(-stage.main), sy(0), stage.main * 2 * scale, 26);
+  ctx.fillStyle = "#ededed"; ctx.fillRect(sx(-stage.main), sy(0), stage.main * 2 * U, 26);
   ctx.strokeStyle = "#9a9a9a"; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(sx(-stage.main), sy(0)); ctx.lineTo(sx(stage.main), sy(0)); ctx.stroke();
   for (const [x1, x2, y] of stage.platforms) { ctx.beginPath(); ctx.moveTo(sx(x1), sy(y)); ctx.lineTo(sx(x2), sy(y)); ctx.stroke(); }
   ctx.fillStyle = "#6b6b6b"; ctx.font = "12px system-ui"; ctx.textAlign = "left";
-  ctx.fillText(`${s.stage_name.replaceAll("_", " ").toLowerCase()} · frame ${s.frame}`, 10, 18);
+  ctx.fillText(`${s.stage_name.replaceAll("_", " ").toLowerCase()} · ${(s.frame / 60).toFixed(1)} s`, 10, 18);
 
-  s.players.forEach((p, i) => {
-    const w = 7 * scale, h = 14 * scale, x = sx(p.x), y = sy(p.y);
-    if (p.action.includes("GUARD")) {
-      ctx.beginPath(); ctx.fillStyle = COLORS[i] + "33";
-      ctx.arc(x, y - h / 2, (5 + Math.max(0, p.shield) / 60 * 6) * scale, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.fillStyle = COLORS[i];
-    ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, w / 2); ctx.fill();
-    if (p.hitstun > 0) { ctx.strokeStyle = "#1f1f1f"; ctx.lineWidth = 2; ctx.stroke(); }
-    ctx.beginPath(); ctx.fillStyle = "#fff";
-    const eye = x + p.facing * w * 0.22;
-    ctx.moveTo(eye + p.facing * 5, y - h * 0.72); ctx.lineTo(eye - p.facing * 3, y - h * 0.62); ctx.lineTo(eye - p.facing * 3, y - h * 0.82); ctx.fill();
-    ctx.fillStyle = "#1f1f1f"; ctx.textAlign = "center"; ctx.font = "600 12px system-ui";
-    ctx.fillText(i === 0 ? "YOU" : "AI", x, y - h - 18);
-    ctx.font = "11px system-ui"; ctx.fillStyle = "#6b6b6b";
-    ctx.fillText(p.action.toLowerCase().replaceAll("_", " "), x, y - h - 5);
-  });
+  if (s.ghost) s.ghost.forEach((g, i) => drawGhost(g, i, s.frame));
+  s.players.forEach((p, i) => drawPlayer(p, i, s.frame));
 
-  if (s.over) {
+  if (s.over && s.over !== "clip_end") {
+    const loser = s.over === "p0_ko" ? 0 : 1, winner = 1 - loser;
+    const text = mode === "play" ? (loser === 1 ? "You took a stock!" : "The RL agent took your stock")
+                                 : `${s.players[winner].label} took a stock from ${s.players[loser].label.toLowerCase()}`;
     ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = "#1f1f1f"; ctx.textAlign = "center"; ctx.font = "700 28px system-ui";
-    ctx.fillText(s.over === "you" ? "You took a stock!" : "The AI took a stock", canvas.width / 2, canvas.height / 2 - 10);
+    ctx.fillText(text, canvas.width / 2, canvas.height / 2 - 10);
     ctx.font = "14px system-ui"; ctx.fillStyle = "#6b6b6b";
-    ctx.fillText("Press R for a new round (the dream does not model respawns yet)", canvas.width / 2, canvas.height / 2 + 20);
+    ctx.fillText(mode === "play" ? "Press R for a new round" : "Next round starting…", canvas.width / 2, canvas.height / 2 + 20);
   }
   s.players.forEach((p, i) => {
-    document.getElementById(`p${i}name`).textContent = `${i === 0 ? "You" : "AI"} · ${p.character.replaceAll("_", " ").toLowerCase()}`;
+    document.getElementById(`p${i}name`).textContent = `${p.label} · ${p.character.replaceAll("_", " ").toLowerCase()}`;
     document.getElementById(`p${i}detail`).textContent = `stocks ${p.stocks} · jumps ${p.jumps} · shield ${Math.round(p.shield)}`;
     document.getElementById(`p${i}pct`).textContent = `${Math.round(p.percent)}%`;
   });
@@ -114,7 +198,7 @@ function draw() {
 
 function controllerInput() {
   const v = new Array(12).fill(0);
-  let x = (keys.has("d") ? 1 : 0) - (keys.has("a") ? 1 : 0), y = (keys.has("w") ? 1 : 0) - (keys.has("s") ? 1 : 0);
+  const x = (keys.has("d") ? 1 : 0) - (keys.has("a") ? 1 : 0), y = (keys.has("w") ? 1 : 0) - (keys.has("s") ? 1 : 0);
   let mag = keys.has("q") ? 0.5 : 1;
   if (x && y) mag *= Math.SQRT1_2;
   v[0] = x * mag; v[1] = y * mag;
@@ -128,11 +212,11 @@ function controllerInput() {
     if (dead(pad.axes[0]) || dead(pad.axes[1])) { v[0] = dead(pad.axes[0]); v[1] = -dead(pad.axes[1]); }
     if (pad.axes.length > 3 && (dead(pad.axes[2]) || dead(pad.axes[3]))) { v[2] = dead(pad.axes[2]); v[3] = -dead(pad.axes[3]); }
     const b = i => pad.buttons[i] ? pad.buttons[i].value : 0;
-    if (b(0) > 0.5) v[5] = 1;               // bottom face: A
-    if (b(2) > 0.5) v[6] = 1;               // left face: B
-    if (b(1) > 0.5) v[7] = 1;               // right face: X (jump)
-    if (b(3) > 0.5) v[8] = 1;               // top face: Y (jump)
-    if (b(5) > 0.5) v[9] = 1;               // right bumper: Z (grab)
+    if (b(0) > 0.5) v[5] = 1;  // bottom face: A
+    if (b(2) > 0.5) v[6] = 1;  // left face: B
+    if (b(1) > 0.5) v[7] = 1;  // right face: X (jump)
+    if (b(3) > 0.5) v[8] = 1;  // top face: Y (jump)
+    if (b(5) > 0.5) v[9] = 1;  // right bumper: Z (grab)
     const trigger = Math.max(b(6), b(7));
     if (trigger > 0.1) { v[4] = trigger; if (trigger > 0.8) v[b(6) > b(7) ? 10 : 11] = 1; }
   }
@@ -142,11 +226,15 @@ function controllerInput() {
 let sent = "", lastSend = 0;
 function tick(now) {
   const input = JSON.stringify(controllerInput());
-  if (socket && socket.readyState === 1 && (input !== sent || now - lastSend > 100)) {
+  if (mode === "play" && socket && socket.readyState === 1 && (input !== sent || now - lastSend > 100)) {
     socket.send(JSON.stringify({ type: "input", input: JSON.parse(input) })); sent = input; lastSend = now;
   }
-  if (now - lastCount > 1000) { fps = frames; frames = 0; lastCount = now;
-    document.getElementById("status").textContent = socket && socket.readyState === 1 ? `${fps} frames/s from the dream` : "connecting…"; }
+  if (now - lastCount > 1000) {
+    const fps = frames; frames = 0; lastCount = now;
+    let text = socket && socket.readyState === 1 ? `${fps} frames/s` : "connecting…";
+    if (last && last.drift != null) text += ` · dream vs real: ${last.drift.toFixed(1)} units apart (a character is ~15 wide)`;
+    document.getElementById("status").textContent = text;
+  }
   requestAnimationFrame(tick);
 }
 
@@ -158,8 +246,8 @@ addEventListener("keydown", e => {
 });
 addEventListener("keyup", e => keys.delete(e.key.toLowerCase()));
 addEventListener("blur", () => keys.clear());
-document.getElementById("reset").onclick = () => send("reset");
-connect(); requestAnimationFrame(tick);
+document.querySelectorAll(".modes button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+setMode(mode); requestAnimationFrame(tick);
 </script>
 </body>
 </html>
