@@ -108,6 +108,7 @@ class MeleePolicy(nn.Module):
             "trigger_logits": self.trigger_head(output),
             "button_logits": self.button_head(output),
             "hidden": hidden,
+            "features": output,
         }
 
 
@@ -131,6 +132,29 @@ def sample_controller(output: dict[str, torch.Tensor], temperature: float = 1.0)
         trigger = torch.distributions.Categorical(logits=output["trigger_logits"] / temperature).sample()
         buttons = torch.bernoulli(torch.sigmoid(output["button_logits"] / temperature))
     return decode_controller(stick, trigger, buttons)
+
+
+def log_prob(output: dict[str, torch.Tensor], controller: torch.Tensor) -> torch.Tensor:
+    """Log-probability [..] of a raw input under the policy (sum over sticks, trigger and buttons)."""
+    target = encode_controller(controller)
+    stick = torch.distributions.Categorical(logits=output["stick_logits"]).log_prob(target["stick"]).sum(-1)
+    trigger = torch.distributions.Categorical(logits=output["trigger_logits"]).log_prob(target["trigger"])
+    buttons = -nn.functional.binary_cross_entropy_with_logits(
+        output["button_logits"], target["buttons"], reduction="none").sum(-1)
+    return stick + trigger + buttons
+
+
+def kl_divergence(p: dict[str, torch.Tensor], q: dict[str, torch.Tensor]) -> torch.Tensor:
+    """KL(p || q) per frame between two policies' input distributions."""
+    def categorical(p_logits, q_logits):
+        p_log, q_log = p_logits.log_softmax(-1), q_logits.log_softmax(-1)
+        return (p_log.exp() * (p_log - q_log)).sum(-1)
+    p_on, q_on = torch.sigmoid(p["button_logits"]), torch.sigmoid(q["button_logits"])
+    eps = 1e-6
+    buttons = (p_on * ((p_on + eps) / (q_on + eps)).log()
+               + (1 - p_on) * ((1 - p_on + eps) / (1 - q_on + eps)).log()).sum(-1)
+    return categorical(p["stick_logits"], q["stick_logits"]).sum(-1) + categorical(
+        p["trigger_logits"], q["trigger_logits"]) + buttons
 
 
 def input_matches(predicted: torch.Tensor, target: torch.Tensor) -> dict[str, torch.Tensor]:
