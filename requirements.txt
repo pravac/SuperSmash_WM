@@ -6,3 +6,4 @@ py-slippi
 torch
 tqdm
 pytest
+aiohttp
