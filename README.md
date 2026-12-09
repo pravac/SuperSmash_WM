@@ -392,6 +392,7 @@ GRU roll60 + mask, stable recipe, 6 epochs on 54,224 training replays (about 2 h
 - **Improvement — data still pays:** 4.8× more replays cut 10- and 60-frame error by 11–14% on both test sets, the best results yet. 60-frame action accuracy is 0.696, and all 12 fields beat the best baseline at 60f: x +65%, shield +75%, airborne +70%, percent +19%, stocks +8%.
 - **Improvement — long dreams:** Median 10-second drift falls 32% (76 → 52 units), even without the input-timing fix.
 - **Negative:** 1-frame error is slightly worse (1.06 vs 0.95), consistent with the no-extra-one-step-weight recipe. Validation loss was still falling at epoch 6.
+- **Teacher-weight 3 on 68K (old input timing):** 1-frame error 1.06 → 0.75 (original test) and 1.21 → 0.90 (20K test), but 10/60-frame error is 2–5% worse (3.09 / 15.79 and 3.61 / 17.22). This is the same trade-off seen on 14K replays. One-step fields gain the most (shield +37%, facing +16% vs baseline at 1f), and stocks at 60f improve (+27% vs +8%). Plain roll60 stays the long-horizon pick.
 - **Next:** The same recipe with teacher-weight 3 and `--input-next` is training on the full dataset as the candidate final GRU world model.
 
 ## Toward RL: Player Policy
