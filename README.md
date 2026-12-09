@@ -388,6 +388,20 @@ Gaps are mean distance between dream and real positions, in game units (a charac
 - **Negative — short horizons get worse:** On the 78-replay test, 10-frame error is 5.34 vs 3.46 (−54%) and 60-frame 18.70 vs 17.43 (−7%). The 0.2–1 s gaps above are also higher. The 1-frame error is unchanged (0.56).
 - **Next:** `--init-from` (new) starts training from an existing checkpoint's weights with a fresh optimizer and schedule. The 68K roll60 model is being fine-tuned on 5-second windows for 2 epochs, aiming for both the full model's short-range accuracy and long-window stability.
 
+**Result — fine-tuning the 68K model on 5-second windows (`gru_full_kin_seq300_roll240_mask_stable_tw3_ft`):** `--init-from` the 68K roll60 GRU, then 2 epochs of 300-frame windows (240 rollout steps, teacher-weight 3, lr 3e-4 cosine), about 7 hours on one GPU. This gets most of both models' strengths:
+
+| | 1 frame | 10 frames | 60 frames | gap at 1 s | 2 s | 5 s | 10 s |
+|---|---|---|---|---|---|---|---|
+| GRU roll60, 68K | 1.06 | **3.03** | 15.41 | **8.3** | 17.7 | 37.2 | 52.2 |
+| GRU roll240, 14K, from scratch | **0.56** | 5.34 | 18.70 | 12.8 | 17.8 | 21.4 | **23.2** |
+| **GRU roll60 68K → roll240 fine-tune** | 0.70 | 3.45 | **15.07** | 9.0 | **15.3** | **21.3** | 24.9 |
+
+The first three columns are test-set error on the 78 original test replays; the rest are median dream-vs-real gaps over 10-second clips.
+
+- **Improvement — one model for both:** It has the best 60-frame error yet (15.07; 16.39 on the 20K test vs 16.98), all 12 fields beat the best baseline at 60f, and 10-second drift is 2.1× lower than its starting point (52 → 25). The dreamed characters stay as spread out as the real ones (43 vs 44 units from centre at 10 s), and 2-second drift is the lowest of any model.
+- **Negative:** 10-frame error is 14% worse than the roll60 model (3.45 vs 3.03), and 60-frame action accuracy is 0.691 vs 0.696.
+- This model now drives every mode of the browser game. An RL fighter is being retrained in it.
+
 ## Full Dataset (68K Replays)
 
 GRU roll60 + mask, stable recipe, 6 epochs on 54,224 training replays (about 2 h per epoch):
@@ -531,7 +545,7 @@ ssh -L 8765:localhost:8765 <server>    # from your laptop, then open http://loca
 
 The imitation policy runs alongside the RL agent on the same inputs to provide this comparison.
 
-**Separate world model for the dream-vs-real check:** `--watch-world-model` sets the model for the "check the dream" mode only. The server now uses the 5-second-window GRU there (10-second drift 23 vs 52). Play and AI-vs-AI modes keep the 68K roll60 model the RL fighter trained in.
+**Separate world model for the dream-vs-real check:** `--watch-world-model` sets the model for the "check the dream" mode only. The server first used the 14K 5-second-window GRU there (10-second drift 23 vs 52); now every mode uses the fine-tuned 68K model below. Play and AI-vs-AI modes keep the 68K roll60 model the RL fighter trained in.
 
 ## Training Dashboard (`/dashboard`)
 
