@@ -350,6 +350,29 @@ Same data and stable recipe as the 14K runs above, but with 60-step rollouts (`-
 - **Negative:** Stocks at 60f drop from +11% to −3% vs the best baseline (11 of 12 fields win instead of 12). This is likely within noise for a field that almost never changes in a 60-frame window, but it is worth watching.
 - All new runs use `--input-next`.
 
+## Long-Horizon Drift (`src/eval_long.py`)
+
+Watching the dream-vs-real mode showed what the 1-second metrics hide. The dream drifts well away from the real game over a 10-second clip. Both players' real inputs drive the world model (GRU roll60, teacher-weight 3, `--input-next`) from a real moment, over 200 validation clips:
+
+| Time | median gap | mean gap | median gap, clips without a KO | clips with a real KO so far |
+|---|---|---|---|---|
+| 0.2 s | 1.6 | 5.1 | 1.7 | 4% |
+| 0.5 s | 4.9 | 11.5 | 4.7 | 5% |
+| 1 s | 9.5 | 19.2 | 8.9 | 7% |
+| 2 s | 22.3 | 32.2 | 21.3 | 11% |
+| 5 s | 44.5 | 54.1 | 37.1 | 24% |
+| 10 s | 76.4 | 84.6 | 63.5 | 42% |
+
+Gaps are mean distance between dream and real positions, in game units (a character is about 15 wide).
+
+- **Negative — long dreams drift:** The model is accurate for about one second (median under one character-width) and then drifts steadily: 22 units at 2 s, 76 at 10 s.
+  - Every model so far was trained and scored at ≤ 1 s.
+  - Melee is chaotic: a few units decide hit or miss, after which the two games diverge.
+  - The parsed state has no projectiles, items or hitbox details.
+  - KOs (42% of clips by 10 s) are not modelled, though clips without a KO still reach 64.
+- **Impact:** RL episodes are 1 s long and restart from real states, inside the accurate range. Playing a whole match in the dream is not reliable yet.
+- **Next:** `--sequence-length` allows longer training windows. A GRU with 300-frame windows (60 frames of context, 240 rollout steps, i.e. 4 s of its own predictions) is training. Earlier 90-step rollouts failed only because a 120-frame window left 30 frames of context.
+
 ## Toward RL: Player Policy
 
 **Goal:** practice model-based reinforcement learning. From one player's point of view, the opponent is part of the environment. The world model plus a model of the opponent's behavior is a simulator of that player's world, and an agent can learn by imagining games inside it (Dreamer-style). Plan:
