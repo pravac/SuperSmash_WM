@@ -61,7 +61,9 @@ let socket, last = null, frames = 0, lastCount = performance.now(), fps = 0;
 const keys = new Set();
 
 function connect() {
-  socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  const url = new URL("ws", location.href);  // relative, so it also works behind a /proxy/8765/ path
+  url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  socket = new WebSocket(url);
   socket.onmessage = event => { last = JSON.parse(event.data); frames++; draw(); };
   socket.onclose = () => { document.getElementById("status").textContent = "disconnected, retrying…"; setTimeout(connect, 1000); };
 }
