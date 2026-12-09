@@ -339,6 +339,17 @@ Same data and stable recipe as the 14K runs above, but with 60-step rollouts (`-
 
 **Quick check:** In a short teacher-forced A/B test (688 replays, 600 batches), validation loss improves 3% and 1-frame action accuracy rises from 0.901 to 0.905. That is smaller than expected, because most action-state changes come from the game itself (animations ending, landing) rather than new presses. The fix is still required for RL and live play, where the agent's input must drive the very next frame. A full roll60, teacher-weight 3 run with the fix is training on 14K replays.
 
+**Full result (GRU roll60, teacher-weight 3, 14K replays; original test, 20K test in parentheses):**
+
+| Run | 1f | 10f | 60f | action acc 1f / 10f / 60f |
+|---|---|---|---|---|
+| input t (old) | 0.62 (0.78) | 3.63 (4.20) | 17.89 (20.09) | 0.945 / 0.847 / 0.641 |
+| **input t+1 (`--input-next`)** | **0.58 (0.73)** | **3.46 (4.03)** | **17.43 (19.62)** | **0.977 / 0.889 / 0.698** |
+
+- **Improvement — input timing:** Position error improves 2–7% at every horizon on both test sets; at 1f and 10f that is beyond seed noise. Action-state accuracy improves clearly: 1-frame errors fall from 5.5% to 2.3%, and 60-frame accuracy rises from 0.641 to 0.698. With the real input visible, the model no longer has to guess when a move starts.
+- **Negative:** Stocks at 60f drop from +11% to −3% vs the best baseline (11 of 12 fields win instead of 12). This is likely within noise for a field that almost never changes in a 60-frame window, but it is worth watching.
+- All new runs use `--input-next`.
+
 ## Toward RL: Player Policy
 
 **Goal:** practice model-based reinforcement learning. From one player's point of view, the opponent is part of the environment. The world model plus a model of the opponent's behavior is a simulator of that player's world, and an agent can learn by imagining games inside it (Dreamer-style). Plan:
@@ -355,6 +366,18 @@ Same data and stable recipe as the 14K runs above, but with 60-step rollouts (`-
 - **Outputs:** 17-bin categorical per stick axis, 5-bin trigger, and seven on/off buttons.
 - **Data:** every replay is used from both players' points of view.
 - **Evaluation:** compares the most likely next input with copy-last (repeat the previous input). Copy-last is right on about 74% of frames because players hold inputs, so the policy is also scored on frames where the input actually changed (about 26% of frames). Those are the real decisions.
+
+**Step 1 result (20K test set, 1,477 replays, both players' perspectives):**
+
+| Model | exact input, all frames | exact input, changed frames | main stick, changed frames | all buttons, changed frames |
+|---|---|---|---|---|
+| Copy-last | 0.731 | 0.000 | 0.308 | 0.752 |
+| Policy, 14K replays | 0.782 | 0.265 | 0.516 | 0.790 |
+| Policy, 68K replays | **0.785** | **0.271** | **0.520** | **0.794** |
+
+- **Improvement:** The policy predicts the exact next input (all four stick axes, trigger and all seven buttons) on 27% of the frames where a real player changed their input. Copy-last gets none of those right by definition. It gets the main-stick direction right 52% of the time vs 31%.
+- **Negative — data scaling:** 68K replays barely beat 14K (+0.3–0.6 points), so the policy is limited by the model or features, not data. Players' decisions are also inherently unpredictable: the same situation leads to different choices.
+- These are greedy (most likely) predictions. When played, the policy samples, which gives human-like variety.
 
 ## Reproducibility
 
