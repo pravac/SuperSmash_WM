@@ -379,6 +379,15 @@ Same data and stable recipe as the 14K runs above, but with 60-step rollouts (`-
 - **Negative — data scaling:** 68K replays barely beat 14K (+0.3–0.6 points), so the policy is limited by the model or features, not data. Players' decisions are also inherently unpredictable: the same situation leads to different choices.
 - These are greedy (most likely) predictions. When played, the policy samples, which gives human-like variety.
 
+**Steps 2–3 (`src/imagine.py`, `src/train_agent.py`): dreaming and actor-critic.**
+
+- **Episode:** a real 120-frame replay window. The world model, the agent and the opponent read the first 60 frames as real history. Then for 60 imagined frames, the agent (player 0) and the frozen behavior-cloned opponent (player 1) each pick their next input, and the world model predicts the frame.
+- **Reward:** 0.01 × (damage dealt − damage taken) + 1 per stock taken − 1 per stock lost.
+- **Episode end:** the first stock lost, since the world model does not model respawns.
+- **Agent:** starts as a copy of the behavior-cloned policy. A value head on its GRU memory estimates future reward. The actor update uses GAE advantages, and a KL penalty to the frozen behavior-cloned policy keeps play human-like and limits exploitation of world-model errors.
+- **Evaluation:** the agent and the unchanged behavior-cloned policy play the same fixed validation starts with the same seed, so any difference is what RL added inside the dream.
+- **Smoke run** (400 replays, 60 updates): the end-to-end loop works. Return per 60-frame episode went from −0.002 to +0.0015, about 0.1 percent of net damage, while KL from the behavior-cloned policy stayed around 0.001. The first full run is training.
+
 ## Reproducibility
 
 Use deterministic replay sampling and replay-name hashing for split assignment. Save checkpoints in `runs/`, retain configuration with each experiment, and never commit raw replay or training artifacts.
