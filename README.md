@@ -472,6 +472,18 @@ GRU roll60 + mask, stable recipe, 6 epochs on 54,224 training replays (about 2 h
 - **Negative — damage still inflated:** The dream deals 40% more damage than really happened (3.11 vs 2.22 for the same inputs; per-episode correlation 0.74), no better than before, so damage stays down-weighted.
 - **Negative — smaller RL gain:** The agent beats the behavior-cloned policy (return 0.0000 vs −0.0066, 7% fewer stocks lost, 17% more damage) but only ties the real player, and loses ground versus `agent_v2` (24% fewer stocks lost). It had fewer updates (2,000 vs 3,000), and a more accurate world model leaves fewer dream quirks to exploit, so part of `agent_v2`'s edge was probably not real. Against the behavior-cloned opponent on validation starts, return went from +0.0021 to +0.0075.
 
+**Longer RL run (`agent_v4_gru_full_4k`):** The same setup with 4,000 updates (about 2 hours on one GPU), on the same 8,192 test episodes:
+
+| Against a real player's recorded inputs | return | damage dealt | damage taken | stocks taken | stocks lost |
+|---|---|---|---|---|---|
+| Behavior-cloned policy | −0.0066 | 2.70 | 2.94 | 0.0159 | 0.0201 |
+| Real player's own inputs | −0.0004 | 3.11 | 3.07 | 0.0170 | 0.0178 |
+| RL agent, 2,000 updates | 0.0000 | 3.15 | 2.89 | 0.0160 | 0.0186 |
+| **RL agent, 4,000 updates** | **+0.0041** | **3.39** | 2.91 | 0.0167 | **0.0175** |
+
+- **Improvement — more updates pay:** Doubling the updates lifts the return from 0.0000 to +0.0041, now above the real player. The agent loses 13% fewer stocks than the behavior-cloned policy, and stocks taken recover to 0.0167 (from 0.0160). Against the behavior-cloned opponent on validation starts, return rose from +0.0021 to +0.0121. KL stays small (0.030 per frame).
+- **Negative:** Part of the damage gain (3.39 vs 3.11) likely rides on the dream's 40% damage inflation. Stocks taken still don't beat the real player. This agent now plays in the browser game.
+
 - **Caveat:** These results are inside the dream. Real-game transfer is untested because no Melee ISO is available.
 
 ## Play Against the Dream (`src/play.py`)
