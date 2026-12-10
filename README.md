@@ -536,7 +536,21 @@ GRU roll60 + mask, stable recipe, 6 epochs on 54,224 training replays (about 2 h
 | Real player's own inputs | +0.0005 | 3.07 | 3.03 | 0.0173 | 0.0173 |
 | **RL agent** | **+0.0060** | **3.37** | 2.86 | 0.0170 | **0.0161** |
 
-- **Improvement — best fighter so far:** It loses 18% fewer stocks than the behavior-cloned policy and 7% fewer than the real player, and takes stocks at the real player's rate. Its return is above the real player's, by more than `agent_v4` managed in the older world model. The dream-vs-real return correlation is 0.83. This agent and world model now drive every mode of the browser game.
+- **Improvement — best fighter so far:** It loses 18% fewer stocks than the behavior-cloned policy and 7% fewer than the real player, and takes stocks at the real player's rate. Its return is above the real player's, by more than `agent_v4` managed in the older world model. The dream-vs-real return correlation is 0.83. This world model drives every mode of the browser game.
+
+**3-second dreams (`agent_v7_gru_full_ft_h180`, `--horizon 180`, 3,000 updates):** The long-window world model stays accurate long enough to train on 180-frame episodes, where KOs are about 4× more common. The replay-opponent test now builds data windows long enough for the requested horizon (60-frame results are unchanged). Results on 3-second episodes (8,192 test episodes, same world model):
+
+| Against a real player's recorded inputs, 3 s | return | damage dealt | damage taken | stocks taken | stocks lost |
+|---|---|---|---|---|---|
+| Behavior-cloned policy | −0.026 | 8.77 | 9.41 | 0.056 | 0.075 |
+| Real player's own inputs | −0.001 | 10.20 | 10.03 | 0.064 | 0.067 |
+| RL agent, 1-second dreams (`agent_v6`) | +0.067 | 13.02 | 8.34 | 0.073 | 0.052 |
+| **RL agent, 3-second dreams (`agent_v7`)** | **+0.114** | **15.48** | **8.07** | **0.089** | **0.049** |
+| What really happened (replay) | 0 | 6.68 | 6.68 | 0.054 | 0.054 |
+
+- **Improvement — it finally takes stocks:** In 3-second episodes the agent takes 39% more stocks than the real player did against the same recording (0.089 vs 0.064) and loses 27% fewer (0.049 vs 0.067). Earlier agents only learned to survive. On 1-second episodes it is close to `agent_v6` (return +0.0047 vs +0.0060).
+- **Negative — trust drops with length:** Over 3 seconds the dream's return correlates 0.79 with the real outcome (0.83 at 1 s), and dream damage is inflated 53% (10.2 vs 6.7 for the same inputs). The dream's KO rate stays close to the real one (0.064 vs 0.054), and KOs dominate the return. KL from the behavior-cloned policy is higher (0.073 per frame vs about 0.03), so it plays less like a human.
+- This agent now plays in the browser game.
 
 - **Caveat:** These results are inside the dream. Real-game transfer is untested because no Melee ISO is available.
 
