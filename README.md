@@ -424,6 +424,19 @@ GRU roll60 + mask, stable recipe, 6 epochs on 54,224 training replays (about 2 h
 - **Teacher-weight 3 on 68K (old input timing):** 1-frame error 1.06 → 0.75 (original test) and 1.21 → 0.90 (20K test), but 10/60-frame error is 2–5% worse (3.09 / 15.79 and 3.61 / 17.22). This is the same trade-off seen on 14K replays. One-step fields gain the most (shield +37%, facing +16% vs baseline at 1f), and stocks at 60f improve (+27% vs +8%). Plain roll60 stays the long-horizon pick.
 - **Next:** The same recipe with teacher-weight 3 and `--input-next` is training on the full dataset as the candidate final GRU world model.
 
+**Overnight full-dataset runs (78-replay test set: 1 / 10 / 60-frame error; then median 10-second drift):**
+
+| Run | 1f | 10f | 60f | 10 s drift |
+|---|---|---|---|---|
+| GRU roll60 (reference) | 1.06 | 3.03 | 15.41 | 52.2 |
+| GRU roll60, teacher-weight 3, `--input-next` | 0.58 | **3.01** | 15.86 | 69.8 |
+| Transformer roll60, `--input-next` | **0.34** | 3.25 | 16.82 | |
+| GRU roll60 → roll240 fine-tune | 0.70 | 3.45 | **15.07** | **24.9** |
+
+- **Improvement — transformer:** It has the best 1-frame error of any model (0.34) and gains 9% at 60 frames from more data (18.53 → 16.82), but it stays behind the GRU at 60 frames and took about 22 hours.
+- **Negative — input-next + teacher-weight 3 on 68K:** It is the best at 10 frames by a hair, but worse at 60 frames, and drifts more over 10 seconds (69.8 vs 52.2). The input-timing gain seen on 14K replays does not carry over to long dreams.
+- The long-window fine-tune remains the model of choice.
+
 ## Toward RL: Player Policy
 
 **Goal:** practice model-based reinforcement learning. From one player's point of view, the opponent is part of the environment. The world model plus a model of the opponent's behavior is a simulator of that player's world, and an agent can learn by imagining games inside it (Dreamer-style). Plan:
@@ -514,6 +527,16 @@ GRU roll60 + mask, stable recipe, 6 epochs on 54,224 training replays (about 2 h
 - **Negative:** Part of the damage gain (3.39 vs 3.11) likely rides on the dream's 40% damage inflation. Stocks taken still don't beat the real player. This agent now plays in the browser game.
 
 **Negative — tripling the KO reward (`agent_v5_gru_full_4k_stock3`, `--stock-value 3`, 4,000 updates):** Stocks taken did not rise (0.0165 vs 0.0167 for `agent_v4`), stocks lost were the same (0.0175), and the agent dealt less damage (2.90 vs 3.39). Return at the standard weights was −0.0003, below `agent_v4`'s +0.0041. KOs in a 60-frame dream are rare (about 1 in 60 episodes), so a bigger KO reward mostly adds variance rather than signal. Longer dreams or a learned world-model KO signal are likelier fixes.
+
+**RL fighter in the long-window world model (`agent_v6_gru_full_ft_4k`):** 4,000 updates in `gru_full_kin_seq300_roll240_mask_stable_tw3_ft`. Replay-opponent test in that world model (8,192 test episodes):
+
+| Against a real player's recorded inputs | return | damage dealt | damage taken | stocks taken | stocks lost |
+|---|---|---|---|---|---|
+| Behavior-cloned policy | −0.0049 | 2.71 | 2.94 | 0.0171 | 0.0197 |
+| Real player's own inputs | +0.0005 | 3.07 | 3.03 | 0.0173 | 0.0173 |
+| **RL agent** | **+0.0060** | **3.37** | 2.86 | 0.0170 | **0.0161** |
+
+- **Improvement — best fighter so far:** It loses 18% fewer stocks than the behavior-cloned policy and 7% fewer than the real player, and takes stocks at the real player's rate. Its return is above the real player's, by more than `agent_v4` managed in the older world model. The dream-vs-real return correlation is 0.83. This agent and world model now drive every mode of the browser game.
 
 - **Caveat:** These results are inside the dream. Real-game transfer is untested because no Melee ISO is available.
 
