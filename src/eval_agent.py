@@ -99,7 +99,7 @@ def main() -> None:
         agents["rl"] = rl
 
     files = discover_split_files(args.processed, args.split)[:args.max_replays]
-    loader = DataLoader(in_game_dataset(files, args.context), batch_size=args.batch_size, shuffle=True,
+    loader = DataLoader(in_game_dataset(files, args.context, args.horizon), batch_size=args.batch_size, shuffle=True,
                         generator=torch.Generator().manual_seed(5), drop_last=True)
     keys = ("return", "damage_dealt", "damage_taken", "stocks_taken", "stocks_lost", "frames")
     sums = {name: {key: 0.0 for key in keys} for name in ("human", *agents)}
