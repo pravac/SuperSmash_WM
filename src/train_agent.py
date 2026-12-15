@@ -126,9 +126,9 @@ def main() -> None:
 
     train_files = discover_split_files(args.processed, "train")[:args.max_replays]
     val_files = discover_split_files(args.processed, "val")[:args.max_replays and max(1, args.max_replays // 8)]
-    train_loader = DataLoader(in_game_dataset(train_files, args.context, args.horizon), batch_size=args.batch_size, shuffle=True, drop_last=True)
+    train_loader = DataLoader(in_game_dataset(train_files, args.context), batch_size=args.batch_size, shuffle=True, drop_last=True)
     val_generator = torch.Generator().manual_seed(99)
-    val_loader = DataLoader(in_game_dataset(val_files, args.context, args.horizon), batch_size=args.batch_size, shuffle=True,
+    val_loader = DataLoader(in_game_dataset(val_files, args.context), batch_size=args.batch_size, shuffle=True,
                             generator=val_generator, drop_last=True)
     eval_batches = [batch for _, batch in zip(range(args.eval_batches), val_loader)]
 
