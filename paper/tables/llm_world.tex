@@ -1,0 +1,24 @@
+\begin{tabular}{lccccccc}
+\toprule
+Predictor & Parsed & \multicolumn{3}{c}{Position error at frame} & Damage error & \multicolumn{2}{c}{Action acc.} \\
+\cmidrule(lr){3-5}\cmidrule(lr){7-8}
+ & & 1 & 10 & 60 & at 60 & at 10 & at 60 \\
+\midrule
+Copy last frame & -- & 1.1\,{\scriptsize[1.0, 1.2]} & 11.6\,{\scriptsize[9.6, 14.3]} & 40.2\,{\scriptsize[36.2, 44.5]} & 3.1\,{\scriptsize[2.0, 4.5]} & 0.45\,{\scriptsize[0.40, 0.50]} & 0.05\,{\scriptsize[0.03, 0.07]} \\
+Constant velocity & -- & 0.3\,{\scriptsize[0.2, 0.4]} & 9.9\,{\scriptsize[7.9, 12.6]} & 76.9\,{\scriptsize[70.9, 83.1]} & 3.1\,{\scriptsize[2.0, 4.5]} & -- & -- \\
+\midrule
+Nemotron 3.5 Super, no reasoning, zero-shot & 97\% & 0.5\,{\scriptsize[0.4, 0.6]} & 10.3\,{\scriptsize[8.3, 13.0]} & 50.6\,{\scriptsize[45.4, 56.1]} & 3.3\,{\scriptsize[2.2, 4.6]} & 0.34\,{\scriptsize[0.29, 0.39]} & 0.06\,{\scriptsize[0.04, 0.08]} \\
+Nemotron 3.5 Super, no reasoning, 3 examples & 99\% & 0.6\,{\scriptsize[0.5, 0.7]} & 10.2\,{\scriptsize[8.1, 12.8]} & 57.0\,{\scriptsize[51.6, 62.8]} & 5.2\,{\scriptsize[3.5, 7.2]} & 0.36\,{\scriptsize[0.31, 0.41]} & 0.07\,{\scriptsize[0.04, 0.10]} \\
+Nemotron 3.5 Super, reasoning, zero-shot & 44\% & 0.8\,{\scriptsize[0.7, 1.0]} & 9.9\,{\scriptsize[8.0, 12.5]} & 42.9\,{\scriptsize[38.1, 48.0]} & 3.1\,{\scriptsize[2.1, 4.5]} & 0.41\,{\scriptsize[0.36, 0.46]} & 0.06\,{\scriptsize[0.04, 0.09]} \\
+\midrule
+Transformer world model (ours) & -- & 0.3\,{\scriptsize[0.3, 0.4]} & 3.8\,{\scriptsize[2.1, 6.2]} & 17.2\,{\scriptsize[14.0, 20.8]} & 2.8\,{\scriptsize[1.8, 4.2]} & 0.89\,{\scriptsize[0.85, 0.92]} & 0.72\,{\scriptsize[0.68, 0.77]} \\
+GRU world model, 1-s windows (ours) & -- & 1.1\,{\scriptsize[1.0, 1.1]} & 3.7\,{\scriptsize[2.0, 6.2]} & 15.2\,{\scriptsize[12.0, 18.9]} & 2.6\,{\scriptsize[1.5, 3.9]} & 0.88\,{\scriptsize[0.84, 0.91]} & 0.72\,{\scriptsize[0.67, 0.77]} \\
+GRU world model, fine-tuned, 30-frame context & -- & 0.3\,{\scriptsize[0.3, 0.4]} & 5.8\,{\scriptsize[4.1, 8.2]} & 21.7\,{\scriptsize[18.2, 25.5]} & 3.1\,{\scriptsize[2.1, 4.5]} & 0.78\,{\scriptsize[0.74, 0.82]} & 0.64\,{\scriptsize[0.59, 0.69]} \\
+GRU world model, fine-tuned (ours) & -- & 0.7\,{\scriptsize[0.6, 0.8]} & 4.1\,{\scriptsize[2.5, 6.6]} & 14.5\,{\scriptsize[11.7, 17.7]} & 2.6\,{\scriptsize[1.5, 3.9]} & 0.85\,{\scriptsize[0.81, 0.88]} & 0.71\,{\scriptsize[0.67, 0.76]} \\
+\midrule
+\multicolumn{8}{l}{\emph{Only the 89 rollouts the reasoning model answered:}} \\
+Copy last frame & -- & 1.0\,{\scriptsize[0.9, 1.2]} & 13.5\,{\scriptsize[9.4, 19.1]} & 41.1\,{\scriptsize[35.0, 47.7]} & 4.0\,{\scriptsize[2.0, 6.6]} & 0.43\,{\scriptsize[0.36, 0.51]} & 0.06\,{\scriptsize[0.02, 0.10]} \\
+Nemotron 3.5 Super, reasoning & -- & 0.4\,{\scriptsize[0.3, 0.5]} & 9.6\,{\scriptsize[5.6, 15.1]} & 47.1\,{\scriptsize[38.8, 56.2]} & 4.0\,{\scriptsize[2.0, 6.7]} & 0.34\,{\scriptsize[0.28, 0.42]} & 0.08\,{\scriptsize[0.04, 0.13]} \\
+GRU world model, fine-tuned (ours) & -- & 0.6\,{\scriptsize[0.6, 0.7]} & 6.2\,{\scriptsize[2.5, 11.5]} & 15.0\,{\scriptsize[11.3, 19.6]} & 3.4\,{\scriptsize[1.4, 6.0]} & 0.84\,{\scriptsize[0.79, 0.89]} & 0.72\,{\scriptsize[0.65, 0.79]} \\
+\bottomrule
+\end{tabular}
