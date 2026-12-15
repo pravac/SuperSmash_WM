@@ -602,3 +602,34 @@ Use deterministic replay sampling and replay-name hashing for split assignment. 
 ## Repository Workflow
 
 Development uses feature branches, pull requests, and squash merges. Commits do not add AI co-author attribution.
+
+## Paper Experiments
+
+A paper draft is in `paper/` (`main.tex`; tables and figures are rebuilt from run outputs by `paper/make_assets.py`). Results now carry 95% bootstrap intervals over test replays (and training seeds where there are several, `src/stats.py`).
+
+**Full test set (1,477 replays) with intervals:**
+
+| Model (68K replays) | 1f | 10f | 60f | 60f vs best baseline |
+|---|---|---|---|---|
+| Copy last | 1.19 | 10.64 | 41.09 | |
+| GRU, 1-s windows | 1.21 | 3.55 | 16.98 [16.26, 17.81] | +59% |
+| Transformer, input t+1 | **0.49** | **3.47** | 17.32 [16.97, 17.68] | +58% |
+| **GRU, 5-s fine-tune** | 0.85 | 3.97 | **16.39** [15.77, 17.11] | **+60%** |
+
+- **Improvement — the fine-tune's 60-frame lead is real:** Paired by replay, it is 3.5% better than the 1-second GRU (interval 2.2–4.8%) and 5.3% better than the transformer at 60 frames.
+- **Negative:** It is 12–15% worse than both at 10 frames, also outside the noise.
+
+**Frontier LLM as a world model (`src/llm_world.py`, Nemotron 3.5 Super 120B, local):** The LLM gets the last 30 frames as text plus both players' upcoming inputs, and predicts positions, damage and action states at 1/10/60 frames. It is scored on 200 test rollouts that every model also predicts.
+
+| Predictor (200 rollouts) | 1f | 10f | 60f | action acc 60f |
+|---|---|---|---|---|
+| Copy last | 1.1 | 11.6 | 40.2 | 0.05 |
+| Constant velocity | 0.3 | 9.9 | 76.9 | — |
+| Nemotron, no reasoning | 0.5 | 10.3 | 50.6 | 0.06 |
+| Nemotron, no reasoning, 3 examples | 0.6 | 10.2 | 57.0 | 0.07 |
+| Nemotron, reasoning (45% answered) | 0.8 | 9.9 | 42.9 | 0.06 |
+| **GRU, 5-s fine-tune** | 0.7 | **4.1** | **14.5** | **0.71** |
+
+- **Improvement — our model beats the frontier LLM by a wide margin:** Without reasoning, the LLM roughly ties the baselines at 10 frames and is worse than copy-last at 60 frames. Its 60-frame action accuracy is at copy-last level.
+- **Negative for the LLM — reasoning does not help:** 111 of 200 reasoning answers hit the 64K-token limit with no answer (median 15 minutes per question). On the 89 it answered, it is still 15% worse than copy-last at 60 frames, and the GRU's error is 68% lower (interval 60–75%, paired).
+- **Negative for the LLM — worked examples:** Three examples in the prompt made it worse at 60 frames (57.0 vs 50.6).
