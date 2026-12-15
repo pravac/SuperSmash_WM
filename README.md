@@ -633,3 +633,16 @@ A paper draft is in `paper/` (`main.tex`; tables and figures are rebuilt from ru
 - **Improvement — our model beats the frontier LLM by a wide margin:** Without reasoning, the LLM roughly ties the baselines at 10 frames and is worse than copy-last at 60 frames. Its 60-frame action accuracy is at copy-last level.
 - **Negative for the LLM — reasoning does not help:** 111 of 200 reasoning answers hit the 64K-token limit with no answer (median 15 minutes per question). On the 89 it answered, it is still 15% worse than copy-last at 60 frames, and the GRU's error is 68% lower (interval 60–75%, paired).
 - **Negative for the LLM — worked examples:** Three examples in the prompt made it worse at 60 frames (57.0 vs 50.6).
+
+**Small open LLMs, zero-shot and fine-tuned (`src/llm_sft.py`):** Qwen3.5-9B and Nemotron 3.5 Lightning (30B total, 3B active) get the same prompt and the same 200 test rollouts as the 120B model. Each is then LoRA fine-tuned on 4,000 training-replay examples, where the answer is the real future.
+
+| Predictor (200 rollouts) | 1f | 10f | 60f | action acc 60f |
+|---|---|---|---|---|
+| Copy last | 1.1 | 11.6 | 40.2 | 0.05 |
+| Nemotron 3.5 Super 120B, zero-shot | 0.5 | 10.3 | 50.6 | 0.06 |
+| Qwen3.5-9B, zero-shot | 0.3 | 12.5 | 45.6 | 0.05 |
+| Nemotron 3.5 Lightning, zero-shot | 1.4 | 12.9 | 52.6 | 0.04 |
+| GRU, 5-s fine-tune | 0.7 | 4.1 | 14.5 | 0.71 |
+
+- **Negative for the LLMs — zero-shot:** Both small models, like the 120B model, are worse than copy-last at 60 frames. The GRU's 60-frame error is 68–72% lower than either.
+- Fine-tuned results are pending.
