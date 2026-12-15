@@ -105,6 +105,7 @@ def main() -> None:
     sums = {name: {key: 0.0 for key in keys} for name in ("human", *agents)}
     real_sums = {"return": 0.0, "damage_dealt": 0.0, "damage_taken": 0.0, "stocks_taken": 0.0}
     human_dream, human_real = {"return": [], "damage_dealt": []}, {"return": [], "damage_dealt": []}
+    per_episode_all = {name: {key: [] for key in keys} for name in sums}  # for bootstrap error bars
     episodes = 0
     rollout_args = (args.context, args.horizon, device, 1.0, 1.0, args.damage_scale, args.stock_value)
     for _, raw_batch in zip(range(args.batches), loader):
@@ -124,6 +125,7 @@ def main() -> None:
                 per_episode["frames"] = rollout["alive"].sum(1)
                 for key in keys:
                     sums[name][key] += float(per_episode[key].sum())
+                    per_episode_all[name][key].append(per_episode[key].cpu())
                 if name == "human":
                     human_dream["return"].append(per_episode["return"])
                     human_dream["damage_dealt"].append(per_episode["damage_dealt"])
@@ -138,11 +140,14 @@ def main() -> None:
     summary["dream_vs_real_correlation"] = {
         key: correlation(torch.cat(human_dream[key]), torch.cat(human_real[key])) for key in human_dream}
     summary["episodes"] = episodes
+    summary["per_episode"] = {name: {key: [round(v, 5) for v in torch.cat(values).tolist()] for key, values in table.items()}
+                              for name, table in per_episode_all.items()}
+    summary["per_episode"]["human_real"] = {"return": [round(v, 5) for v in torch.cat(human_real["return"]).tolist()]}
     summary["config"] = {k: str(v) for k, v in vars(args).items()}
     text = json.dumps(summary, indent=2)
     if args.output:
         args.output.write_text(text)
-    print(text)
+    print(json.dumps({key: value for key, value in summary.items() if key != "per_episode"}, indent=2))
 
 
 if __name__ == "__main__":
