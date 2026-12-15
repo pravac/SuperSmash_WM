@@ -1,0 +1,16 @@
+\begin{tabular}{lcccccc}
+\toprule
+Configuration (14K replays) & Seeds & \multicolumn{3}{c}{Position error at frame} & Action acc. & Median gap \\
+\cmidrule(lr){3-5}
+ & & 1 & 10 & 60 & at 60 & at 10\,s \\
+\midrule
+GRU, teacher forcing only & 0 & -- & -- & -- & -- & -- \\
+GRU, 1-s rollouts & 0 & -- & -- & -- & -- & -- \\
+GRU, 1-s, weight 3, input $t{+}1$ & 0 & -- & -- & -- & -- & -- \\
+GRU, 5-s rollouts, weight 3, input $t{+}1$ & 0 & -- & -- & -- & -- & -- \\
+Transformer, 1-s rollouts & 0 & -- & -- & -- & -- & -- \\
+MLP (4-frame window), 1-s rollouts & 0 & -- & -- & -- & -- & -- \\
+RSSM (DreamerV3-style), teacher forcing & 0 & -- & -- & -- & -- & -- \\
+RSSM (DreamerV3-style), 1-s rollouts & 0 & -- & -- & -- & -- & -- \\
+\bottomrule
+\end{tabular}
