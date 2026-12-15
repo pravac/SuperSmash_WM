@@ -202,6 +202,17 @@ Can a large general-purpose model, with its knowledge of Melee, do the same job 
 
 \emph{Reasoning} did not rescue it. In \thinkCutoff{} of 200 cases the model used its whole 64K-token budget without answering (median \thinkMinutes{} minutes per question). On the \thinkAnswered{} rollouts it did answer, it beats the baselines at 10 frames but is \thinkVsCopy\% worse than copying the last frame at 60 frames, and the GRU's 60-frame error is \gruOverThink\% lower (95\% interval \gruOverThinkLow--\gruOverThinkHigh\%, paired; lower part of Table~\ref{tab:llm}). Giving our models only the same 30 frames of context costs them accuracy at 10 and 60 frames but leaves them far ahead. The cost gap is also large: the GRU predicts a one-second rollout in milliseconds on one GPU, while the LLM takes about 15\,seconds without reasoning and \thinkMinutes{} minutes with it, running on four GPUs.
 
+\paragraph{Can fine-tuning close the gap?} The 120B model was never trained on this task, which our models were. To separate the model from the data, we fine-tune two smaller open LLMs, Qwen3.5-9B and Nemotron 3.5 Lightning (30B total, 3B active parameters), with LoRA~\citep{hu2022lora} (rank 16, all attention, Mamba input and MLP projections; Lightning's routed experts are stored fused and are not adapted). Each is trained for one epoch on 4{,}000 examples from training replays (about 37M tokens), each using exactly the zero-shot prompt with the real future frames as the answer, with loss on the answer only. Both models are scored zero-shot and fine-tuned on the same 200 rollouts, without reasoning (Table~\ref{tab:sft}).
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{3.5pt}
+\resizebox{\linewidth}{!}{\inputtable{llm_sft}}
+\caption{Small open LLMs as world models, zero-shot and after LoRA fine-tuning on 4{,}000 training-replay examples, on the same 200 test rollouts as Table~\ref{tab:llm}. ``GRU uplift'': reduction in 60-frame error from the LLM to our fine-tuned GRU, paired by rollout, with 95\% interval.}
+\label{tab:sft}
+\end{table}
+
+Zero-shot, the two small models behave like the 120B model: close to constant velocity at 1 frame and worse than copying the last frame at 60 frames (Qwen3.5-9B 45.6, Lightning 52.6, against 40.2 for copy last); our GRU's 60-frame error is 68--72\% lower. \tbd{Fine-tuned results.}
+
 % =============================================================================================
 \section{Dreaming to Fight}
 \label{sec:rl}

@@ -296,6 +296,42 @@ def table_llm_world() -> dict | None:
     return data
 
 
+def table_llm_sft() -> dict:
+    """Small open LLMs, zero-shot and LoRA fine-tuned, on the same 200 rollouts as table_llm_world."""
+    reference = load(RUNS / "llm_world" / "nemotron.json")
+    if not reference:
+        return {}
+    models = [("Qwen3.5-9B", "qwen35_9b"), ("Nemotron 3.5 Lightning 30B-A3B", "nemotron35_lightning")]
+    gru = "gru_full_kin_seq300_roll240_mask_stable_tw3_ft"
+    lines = ["\\begin{tabular}{lcccccc}", "\\toprule",
+             "Predictor & Parsed & \\multicolumn{3}{c}{Position error at frame} & Action acc. & GRU uplift \\\\",
+             "\\cmidrule(lr){3-5}", " & & 1 & 10 & 60 & at 60 & at 60 \\\\", "\\midrule"]
+    m = reference["methods"]
+    for key, label in (("copy_last", "Copy last frame"), ("llm_nothink-0", "Nemotron 3.5 Super 120B, zero-shot")):
+        parse = "--" if key == "copy_last" else f"{100 * m[key]['parse_rate']:.0f}\\%"
+        lines.append(f"{label} & {parse} & " +
+                     " & ".join(ci(m[key][f"position_{h}"], 1) for h in HORIZONS) + f" & {ci(m[key]['action_60'], 2)} & -- \\\\")
+    out = {}
+    for label, run in models:
+        for kind, suffix in (("zero_shot", "zero-shot"), ("sft", "LoRA fine-tuned")):
+            data = load(RUNS / "llm_sft" / run / f"eval_{kind}.json")
+            if not data:
+                lines.append(f"{label}, {suffix} & \\multicolumn{{6}}{{c}}{{\\tbd{{pending}}}} \\\\")
+                continue
+            name, r = next(iter(data["methods"].items()))
+            up = r["paired_vs_world_model"]["position_60"]
+            out[(run, kind)] = r
+            lines.append(f"{label}, {suffix} & {100 * r['parse_rate']:.0f}\\% & " +
+                         " & ".join(ci(r[f"position_{h}"], 1) for h in HORIZONS) +
+                         f" & {ci(r['action_60'], 2)} & +{up['uplift']:.0f}\\%\\,{{\\scriptsize[{up['uplift_low']:.0f}, {up['uplift_high']:.0f}]}} \\\\")
+    lines.append("\\midrule")
+    lines.append("GRU world model, fine-tuned (ours) & -- & " + " & ".join(ci(m[gru][f"position_{h}"], 1) for h in HORIZONS) +
+                 f" & {ci(m[gru]['action_60'], 2)} & -- \\\\")
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    write("llm_sft.tex", "\n".join(lines) + "\n")
+    return out
+
+
 def table_agents() -> dict:
     """Replay-opponent test in the fine-tuned world model; RL configurations pooled over seeds."""
     configs = {"60": [("RL, 1-s dreams", ["agent_v6_gru_full_ft_4k", "paper/agent_h60_s8", "paper/agent_h60_s9"]),
@@ -518,6 +554,7 @@ def main() -> None:
     table_fields("gru_full_kin_seq300_roll240_mask_stable_tw3_ft")
     table_events("gru_full_kin_seq300_roll240_mask_stable_tw3_ft")
     llm = table_llm_world()
+    table_llm_sft()
     agents = table_agents()
     player = table_llm_player()
     figures(main_evals, seeds)
