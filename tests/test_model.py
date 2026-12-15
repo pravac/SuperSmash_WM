@@ -62,3 +62,35 @@ def test_transformer_is_causal_and_cache_matches_full_pass():
 def test_old_gru_checkpoint_keys_still_load():
     old_keys = {"gru.weight_ih_l0", "delta_head.weight", "action_head.weight"}
     assert old_keys <= set(MeleeWorldModel().state_dict())
+
+
+def test_mlp_and_rssm_cores_step_like_full_sequence():
+    for core in ("mlp", "rssm"):
+        torch.manual_seed(0)
+        model = MeleeWorldModel(hidden_size=32, core=core, embed=True, stoch_groups=4, stoch_classes=4).eval()
+        ids = categorical_inputs(2, 7)
+        state, controller = torch.randn(2, 7, 2, 12), torch.randn(2, 7, 2, 12)
+        full = model(state, controller, **ids)["state_delta"]
+        assert full.shape == (2, 7, 2, 12)
+        out, hidden = None, None
+        for t in range(7):
+            out = model(state[:, t:t + 1], controller[:, t:t + 1], hidden, action=ids["action"][:, t:t + 1],
+                        character=ids["character"], stage=ids["stage"])
+            hidden = out["hidden"]
+            assert torch.allclose(full[:, t:t + 1], out["state_delta"], atol=1e-5), (core, t)
+
+
+def test_mlp_sees_only_its_window():
+    torch.manual_seed(0)
+    model = MeleeWorldModel(hidden_size=16, core="mlp", mlp_window=2).eval()
+    state, controller = torch.randn(1, 5, 2, 12), torch.randn(1, 5, 2, 12)
+    changed = state.clone()
+    changed[:, 0] += 5  # outside the 2-frame window of the last frame
+    assert torch.allclose(model(state, controller)["state_delta"][:, -1], model(changed, controller)["state_delta"][:, -1])
+
+
+def test_rssm_returns_kl_loss_with_free_bits():
+    model = MeleeWorldModel(hidden_size=16, core="rssm", stoch_groups=4, stoch_classes=4).train()
+    output = model(torch.randn(3, 5, 2, 12), torch.randn(3, 5, 2, 12))
+    assert output["aux_loss"].ndim == 0 and float(output["aux_loss"]) >= 0.6 - 1e-6  # 0.5 + 0.1 times >= 1 nat
+    output["aux_loss"].backward()
