@@ -46,9 +46,16 @@ def main() -> None:
     game = DreamGame(world, {}, replays, device, "watch")
     drift = {m: [] for m in MARKS}
     ko = {m: [] for m in MARKS}
+    # Model-free guesses on the same clips: "stays where it started" and "stage centre" (the
+    # training-set mean position), plus how far dream and real characters are from the centre
+    # (a model that hedges toward the centre has a small dream spread).
+    guesses = {name: {m: [] for m in MARKS} for name in ("stay", "centre", "dream_spread", "real_spread")}
+    centre = world.mean[:2].cpu().numpy()
     for _ in range(args.clips):
         game.reset()
-        real_actions = game.real_actions[0, game.context - 1:]
+        context = game.context - 1
+        real_actions = game.real_actions[0, context:]
+        start = game.real[0, context, :, :2].cpu().numpy()
         knocked = False
         for frame in range(1, CLIP_FRAMES):
             snapshot = game.step([0.0] * 12)
@@ -58,6 +65,12 @@ def main() -> None:
             if frame in drift:
                 drift[frame].append(snapshot["drift"])
                 ko[frame].append(knocked)
+                real = game.real[0, context + frame, :, :2].cpu().numpy()
+                dream = np.array([[p["x"], p["y"]] for p in snapshot["players"]])
+                guesses["stay"][frame].append(float(np.linalg.norm(start - real, axis=-1).mean()))
+                guesses["centre"][frame].append(float(np.linalg.norm(centre - real, axis=-1).mean()))
+                guesses["dream_spread"][frame].append(float(np.linalg.norm(dream - centre, axis=-1).mean()))
+                guesses["real_spread"][frame].append(float(np.linalg.norm(real - centre, axis=-1).mean()))
     summary = {"world_model": str(args.world_model), "clips": args.clips, "seconds": {}}
     for mark in MARKS:
         values, knocked = np.array(drift[mark]), np.array(ko[mark], dtype=bool)
@@ -65,7 +78,12 @@ def main() -> None:
             "median": float(np.median(values)), "mean": float(values.mean()),
             "median_without_ko": float(np.median(values[~knocked])) if (~knocked).any() else None,
             "ko_share": float(knocked.mean()),
+            **{f"{name}_median": float(np.median(values[mark])) for name, values in guesses.items()},
         }
+    # Per-clip values (same clips, in the same order, for every world model), for bootstrap CIs.
+    summary["per_clip"] = {f"{mark / 60:.1f}": {"model": [float(v) for v in drift[mark]], "ko": [bool(k) for k in ko[mark]],
+                                                **{name: values[mark] for name, values in guesses.items()}}
+                           for mark in MARKS}
     text = json.dumps(summary, indent=2)
     if args.output:
         args.output.write_text(text)

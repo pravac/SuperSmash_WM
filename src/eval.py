@@ -146,6 +146,7 @@ def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor,
     event_errors = {name: {h: [] for h in horizons} for name in names}
     event_flags = {h: {event: [] for event in event_groups} for h in horizons}
     rollouts = 0
+    evaluated = []
 
     for path in files:
         with np.load(path, allow_pickle=False) as data:
@@ -154,6 +155,7 @@ def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor,
         if len(starts) == 0:
             continue
         rollouts += len(starts)
+        evaluated.append(path)
 
         predicted = model_rollout(model, replay, starts, device, mean, std, context, curve_steps, delta_scale, kinematic,
                                   input_next)
@@ -209,6 +211,15 @@ def evaluate(model, files: list[Path], device: torch.device, mean: torch.Tensor,
         name: [mean_of(curve[name][h]) for h in curve_steps] for name in names
     }
     summary["events"] = event_breakdown(event_errors, event_flags, horizons, event_groups) if rollouts else {}
+    # Per-replay values (one per evaluated replay, same order for every model), for bootstrap
+    # confidence intervals and paired comparisons in src/stats.py.
+    summary["per_replay"] = {
+        "position_error": {name: {str(h): [float(v) for v in position[name][h]] for h in horizons} for name in names},
+        "action_accuracy": {name: {str(h): action_accuracy[name][h] for h in horizons} for name in action_accuracy},
+        "field_mae": {name: {str(h): np.round(np.asarray(field_mae[name][h]), 5).tolist() for h in horizons}
+                      for name in names},
+        "replay": [path.stem for path in evaluated],
+    }
     return summary
 
 
