@@ -139,7 +139,7 @@ def table_main() -> dict:
         return {}
     any_eval = next(iter(evals_by.values()))
     header = ("\\begin{tabular}{lccccccc}\n\\toprule\n"
-              "Model & \\multicolumn{3}{c}{Position error (units) at frame} & Uplift at 60 & Action acc. & Fields & Median gap \\\\\n"
+              "Model & \\multicolumn{3}{c}{Position error (units) at frame $\\downarrow$} & Uplift at 60 $\\uparrow$ & Action acc. $\\uparrow$ & Fields & Median gap $\\downarrow$ \\\\\n"
               "\\cmidrule(lr){2-4}\n & 1 & 10 & 60 & vs.\\ best baseline & at 60 & beating & at 10\\,s \\\\\n\\midrule\n")
     for name, label in (("copy_last", "Copy last frame"), ("constant_velocity", "Constant velocity")):
         cells = [ci(bootstrap(per_replay([any_eval], "position_error", name, h))) for h in HORIZONS]
@@ -169,7 +169,7 @@ def table_main() -> dict:
 def table_seeds() -> dict:
     """14K-replay ablation: mean over seeds, CI over seeds and test replays."""
     lines = ["\\begin{tabular}{lcccccc}", "\\toprule",
-             "Configuration (14K replays) & Seeds & \\multicolumn{3}{c}{Position error at frame} & Action acc. & Median gap \\\\",
+             "Configuration (14K replays) & Seeds & \\multicolumn{3}{c}{Position error at frame $\\downarrow$} & Action acc. $\\uparrow$ & Median gap $\\downarrow$ \\\\",
              "\\cmidrule(lr){3-5}", " & & 1 & 10 & 60 & at 60 & at 10\\,s \\\\", "\\midrule"]
     results = {}
     for label, key, existing in SEEDED:
@@ -193,7 +193,7 @@ def table_seeds() -> dict:
 
 def table_scaling() -> None:
     lines = ["\\begin{tabular}{lcccc}", "\\toprule",
-             "Training replays & \\multicolumn{3}{c}{Position error at frame (78-replay test set)} & Action acc. at 60 \\\\",
+             "Training replays & \\multicolumn{3}{c}{Position error at frame (78-replay test set) $\\downarrow$} & Action acc. at 60 $\\uparrow$ \\\\",
              "\\cmidrule(lr){2-4}", " & 1 & 10 & 60 & \\\\", "\\midrule"]
     for label, run in SCALING:
         e = load(RUNS / run / "paper_eval.json")
@@ -259,7 +259,7 @@ def table_llm_world() -> dict | None:
              ("gru_full_kin_seq300_roll240_mask_stable_tw3_ft@30f", "GRU world model, fine-tuned, 30-frame context"),
              ("gru_full_kin_seq300_roll240_mask_stable_tw3_ft", "GRU world model, fine-tuned (ours)")]
     lines = ["\\begin{tabular}{lccccccc}", "\\toprule",
-             "Predictor & Parsed & \\multicolumn{3}{c}{Position error at frame} & Damage error & \\multicolumn{2}{c}{Action acc.} \\\\",
+             "Predictor & Parsed & \\multicolumn{3}{c}{Position error at frame $\\downarrow$} & Damage error $\\downarrow$ & \\multicolumn{2}{c}{Action acc. $\\uparrow$} \\\\",
              "\\cmidrule(lr){3-5}\\cmidrule(lr){7-8}", " & & 1 & 10 & 60 & at 60 & at 10 & at 60 \\\\", "\\midrule"]
     for key, label in order:
         m = data["methods"].get(key)
@@ -304,7 +304,7 @@ def table_llm_sft() -> dict:
     models = [("Qwen3.5-9B", "qwen35_9b"), ("Nemotron 3.5 Lightning 30B-A3B", "nemotron35_lightning")]
     gru = "gru_full_kin_seq300_roll240_mask_stable_tw3_ft"
     lines = ["\\begin{tabular}{lcccccc}", "\\toprule",
-             "Predictor & Parsed & \\multicolumn{3}{c}{Position error at frame} & Action acc. & GRU uplift \\\\",
+             "Predictor & Parsed & \\multicolumn{3}{c}{Position error at frame $\\downarrow$} & Action acc. $\\uparrow$ & GRU uplift \\\\",
              "\\cmidrule(lr){3-5}", " & & 1 & 10 & 60 & at 60 & at 60 \\\\", "\\midrule"]
     m = reference["methods"]
     for key, label in (("copy_last", "Copy last frame"), ("llm_nothink-0", "Nemotron 3.5 Super 120B, zero-shot")):
@@ -339,7 +339,7 @@ def table_agents() -> dict:
     configs["180"] = configs["60"]
     out = {}
     lines = ["\\begin{tabular}{llcccccc}", "\\toprule",
-             "Episode & Our side & Seeds & Return & Damage dealt & Damage taken & Stocks taken & Stocks lost \\\\",
+             "Episode & Our side & Seeds & Return $\\uparrow$ & Damage dealt $\\uparrow$ & Damage taken $\\downarrow$ & Stocks taken $\\uparrow$ & Stocks lost $\\downarrow$ \\\\",
              "\\midrule"]
     for h in ("60", "180"):
         reference = None
@@ -388,7 +388,7 @@ def table_llm_player() -> dict | None:
     labels = {"human": "Real player's inputs (dream)", "bc": "Behavior cloning", "random_moves": "Random moves (menu, every 10 frames)",
               "llm_nothink": "Nemotron 3.5 Super, no reasoning", "llm_think": "Nemotron 3.5 Super, reasoning"}
     lines = ["\\begin{tabular}{lcccccc}", "\\toprule",
-             "Our side & Episodes & Return & Damage dealt & Damage taken & Stocks taken & Stocks lost \\\\", "\\midrule"]
+             "Our side & Episodes & Return $\\uparrow$ & Damage dealt $\\uparrow$ & Damage taken $\\downarrow$ & Stocks taken $\\uparrow$ & Stocks lost $\\downarrow$ \\\\", "\\midrule"]
     for name, m in data["methods"].items():
         label = labels.get(name) or ("RL, " + ("3-s dreams" if "h180" in name else "1-s dreams"))
         lines.append(f"{label} & {m['episodes']} & " + " & ".join(

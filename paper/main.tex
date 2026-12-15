@@ -114,7 +114,7 @@ Prior Melee AI has focused on policies: deep RL against the game's built-in oppo
 \begin{table}[t]
 \centering\small\setlength{\tabcolsep}{4pt}
 \resizebox{\linewidth}{!}{\inputtable{main}}
-\caption{World models trained on the full 68K-replay set, on the \testReplays-replay test set (\testRollouts{} rollouts). Brackets are 95\% bootstrap intervals over test replays. Uplift is relative to the better baseline at 60 frames (copy last), paired by replay. ``Fields beating'' counts the 12 state fields whose 60-frame error is below the best baseline's. Ten-second gap: median over 300 test clips of the dream-to-real distance.}
+\caption{World models trained on the full 68K-replay set, on the \testReplays-replay test set (\testRollouts{} rollouts). Brackets are 95\% bootstrap intervals over test replays; $\downarrow$ lower is better, $\uparrow$ higher is better. Uplift is relative to the better baseline at 60 frames (copy last), paired by replay. ``Fields beating'' counts the 12 state fields whose 60-frame error is below the best baseline's. Ten-second gap: median over 300 test clips of the dream-to-real distance.}
 \label{tab:main}
 \end{table}
 
@@ -137,7 +137,7 @@ Prior Melee AI has focused on policies: deep RL against the game's built-in oppo
 \centering\small\setlength{\tabcolsep}{4pt}
 \begin{tabular}{lccccc}
 \toprule
-Step (development, 688 replays unless noted) & \multicolumn{3}{c}{Position error at frame} & Uplift at 60 & Uplift at 60 \\
+Step (development, 688 replays unless noted) & \multicolumn{3}{c}{Position error at frame $\downarrow$} & Uplift at 60 $\uparrow$ & Uplift at 60 $\uparrow$ \\
 \cmidrule(lr){2-4}
  & 1 & 10 & 60 & vs.\ previous & vs.\ best baseline \\
 \midrule
