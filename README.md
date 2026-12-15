@@ -642,7 +642,11 @@ A paper draft is in `paper/` (`main.tex`; tables and figures are rebuilt from ru
 | Nemotron 3.5 Super 120B, zero-shot | 0.5 | 10.3 | 50.6 | 0.06 |
 | Qwen3.5-9B, zero-shot | 0.3 | 12.5 | 45.6 | 0.05 |
 | Nemotron 3.5 Lightning, zero-shot | 1.4 | 12.9 | 52.6 | 0.04 |
+| Qwen3.5-9B, LoRA fine-tuned | **0.2** | 6.0 | 28.0 | 0.31 |
+| Nemotron 3.5 Lightning, LoRA fine-tuned | **0.2** | 6.6 | 31.4 | 0.20 |
 | GRU, 5-s fine-tune | 0.7 | 4.1 | 14.5 | 0.71 |
 
 - **Negative for the LLMs — zero-shot:** Both small models, like the 120B model, are worse than copy-last at 60 frames. The GRU's 60-frame error is 68–72% lower than either.
-- Fine-tuned results are pending.
+- **Improvement for the LLMs — fine-tuning:** One epoch of LoRA (rank 16, 4,000 examples, 2.5 h for Lightning and 4.4 h for Qwen on one GPU) cuts 60-frame error by about 40% (Qwen 45.6 → 28.0, Lightning 52.6 → 31.4). Both now beat copy-last and are the best 1-frame predictors (0.2 vs 0.7 for the GRU). Every answer parses.
+- **The GRU still wins:** Its 60-frame error is 48% [38, 57] lower than fine-tuned Qwen's and 54% [45, 61] lower than Lightning's. Its action accuracy is 2.3–3.5× theirs. It has about 7,000× fewer parameters and runs a whole rollout in one forward pass, where the LLMs need 4–8 s of generation per rollout.
+- The fine-tuned 9B Qwen beats the 30B-A3B Lightning, so active parameters seem to matter more than total parameters here. Not tested: whether more than 4,000 examples narrows the gap further.
