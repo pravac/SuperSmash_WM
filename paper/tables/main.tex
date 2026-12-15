@@ -1,0 +1,14 @@
+\begin{tabular}{lccccccc}
+\toprule
+Model & \multicolumn{3}{c}{Position error (units) at frame} & Uplift at 60 & Action acc. & Fields & Median gap \\
+\cmidrule(lr){2-4}
+ & 1 & 10 & 60 & vs.\ best baseline & at 60 & beating & at 10\,s \\
+\midrule
+Copy last frame & 1.19\,{\scriptsize[1.16, 1.22]} & 10.64\,{\scriptsize[10.51, 10.78]} & 41.09\,{\scriptsize[40.76, 41.41]} & -- & 0.059\,{\scriptsize[0.057, 0.061]} & -- & -- \\
+Constant velocity & 0.46\,{\scriptsize[0.41, 0.51]} & 10.14\,{\scriptsize[9.74, 10.59]} & 84.89\,{\scriptsize[82.55, 87.50]} & -- & -- & -- & -- \\
+\midrule
+GRU, 1-s windows & 1.21\,{\scriptsize[1.16, 1.26]} & 3.55\,{\scriptsize[3.22, 3.92]} & 16.98\,{\scriptsize[16.26, 17.81]} & +59\%\,{\scriptsize[57, 60]} & 0.690\,{\scriptsize[0.685, 0.694]} & 12/12 & 54.7\,{\scriptsize[50.3, 63.0]} \\
+Transformer, 1-s, input $t{+}1$ & \textbf{0.49}\,{\scriptsize[0.44, 0.54]} & \textbf{3.47}\,{\scriptsize[3.24, 3.73]} & 17.32\,{\scriptsize[16.97, 17.68]} & +58\%\,{\scriptsize[57, 59]} & 0.689\,{\scriptsize[0.685, 0.694]} & 12/12 & 87.4\,{\scriptsize[78.3, 94.2]} \\
+GRU, 1-s $\rightarrow$ 5-s fine-tune (ours) & 0.85\,{\scriptsize[0.80, 0.90]} & 3.97\,{\scriptsize[3.65, 4.34]} & \textbf{16.39}\,{\scriptsize[15.77, 17.11]} & +60\%\,{\scriptsize[58, 62]} & 0.686\,{\scriptsize[0.682, 0.691]} & 12/12 & 27.8\,{\scriptsize[24.9, 30.8]} \\
+\bottomrule
+\end{tabular}

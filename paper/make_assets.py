@@ -269,7 +269,28 @@ def table_llm_world() -> dict | None:
             lines.append("\\midrule")
         parse = f"{100 * m['parse_rate']:.0f}\\%" if key.startswith("llm") else "--"
         lines.append(f"{label} & {parse} & " + " & ".join(ci(m[f'position_{h}'], 1) for h in HORIZONS) +
-                     f" & {ci(m['percent_60'], 1)} & {ci(m['action_10'], 2)} & {ci(m['action_60'], 2)} \\\\")
+                     f" & {ci(m['percent_60'], 1)} & " + ("-- & --" if key == "constant_velocity" else f"{ci(m['action_10'], 2)} & {ci(m['action_60'], 2)}") + " \\\\")
+    # Reasoning often runs out of tokens; also score every predictor on only the rollouts it answered.
+    responses = ROOT / "runs" / "llm_world" / "nemotron.responses.jsonl"
+    rows = [json.loads(line) for line in responses.read_text().splitlines()] if responses.exists() else []
+    answered = {(Path(r["replay"]).stem, int(r["start"])) for r in rows if r["method"] == "llm_think-0" and r["parsed"]}
+    if answered:
+        mask = np.array([(stem, int(start)) in answered for stem, start in data["rollout_ids"]])
+        pr = data["per_rollout"]
+        sub = lambda name, h, metric="position": np.array(pr[f"{name}|{h}|{metric}"])[mask]
+        lines.append("\\midrule")
+        lines.append(f"\\multicolumn{{8}}{{l}}{{\\emph{{Only the {mask.sum()} rollouts the reasoning model answered:}}}} \\\\")
+        for key, label in (("copy_last", "Copy last frame"), ("llm_think-0", "Nemotron 3.5 Super, reasoning"),
+                           ("gru_full_kin_seq300_roll240_mask_stable_tw3_ft", "GRU world model, fine-tuned (ours)")):
+            lines.append(f"{label} & -- & " + " & ".join(ci(bootstrap(sub(key, h)), 1) for h in HORIZONS) +
+                         f" & {ci(bootstrap(sub(key, '60', 'percent')), 1)} & {ci(bootstrap(sub(key, '10', 'action')), 2)}"
+                         f" & {ci(bootstrap(sub(key, '60', 'action')), 2)} \\\\")
+        think = [r for r in rows if r["method"] == "llm_think-0"]
+        data["think_answered"] = int(mask.sum())
+        data["think_cutoff"] = sum(r.get("finish_reason") == "length" for r in think)
+        data["think_minutes"] = float(np.median([r["seconds"] for r in think]) / 60)
+        data["vs_think"] = paired(sub("llm_think-0", "60")[None], sub("gru_full_kin_seq300_roll240_mask_stable_tw3_ft", "60")[None])
+        data["think_vs_copy"] = paired(sub("copy_last", "60")[None], sub("llm_think-0", "60")[None])
     lines += ["\\bottomrule", "\\end{tabular}"]
     write("llm_world.tex", "\n".join(lines) + "\n")
     return data
@@ -466,8 +487,26 @@ def numbers(main_evals, seeds, llm, agents, player) -> None:
         up = paired(per_replay([e], "position_error", base, "60"), per_replay([e], "position_error", "model", "60"))
         put("bestUpliftSixty", f"{up['uplift']:.0f}")
         put("bestActionSixty", f"{e['model']['action_accuracy']['60']:.3f}")
+        put("copySixty", f"{e['copy_last']['position_error']['60']:.2f}")
+        put("actionRatioSixty", f"{e['model']['action_accuracy']['60'] / e['copy_last']['action_accuracy']['60']:.0f}")
         put("testReplays", f"{e['replays']:,}".replace(",", "{,}"))
         put("testRollouts", f"{e['rollouts']:,}".replace(",", "{,}"))
+    if llm and "methods" in llm:
+        m = llm["methods"]; gru = "gru_full_kin_seq300_roll240_mask_stable_tw3_ft"
+        p = llm.get("paired_vs_first_world_model", {}).get("llm_nothink-0", {}).get("position_60")
+        put("llmNoThinkSixty", f"{m['llm_nothink-0']['position_60']['mean']:.1f}")
+        put("llmNoThinkTen", f"{m['llm_nothink-0']['position_10']['mean']:.1f}")
+        put("llmGruSixty", f"{m[gru]['position_60']['mean']:.1f}")
+        put("llmGruTen", f"{m[gru]['position_10']['mean']:.1f}")
+        put("llmCopySixty", f"{m['copy_last']['position_60']['mean']:.1f}")
+        put("llmVelTen", f"{m['constant_velocity']['position_10']['mean']:.1f}")
+        if "vs_think" in llm:
+            v, c = llm["vs_think"], llm["think_vs_copy"]
+            put("thinkAnswered", str(llm["think_answered"])); put("thinkCutoff", str(llm["think_cutoff"]))
+            put("thinkMinutes", f"{llm['think_minutes']:.0f}")
+            put("gruOverThink", f"{v['uplift']:.0f}"); put("gruOverThinkLow", f"{v['uplift_low']:.0f}")
+            put("gruOverThinkHigh", f"{v['uplift_high']:.0f}")
+            put("thinkVsCopy", f"{-c['uplift']:.0f}")
     text = "\n".join(f"\\newcommand{{\\{k}}}{{{v}}}" for k, v in macros.items())
     write("numbers.tex", text + "\n")
 
