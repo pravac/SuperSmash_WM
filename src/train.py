@@ -110,6 +110,8 @@ def sequence_loss(model, batch, device, mean, std, delta_scale, kinematic: bool,
     loss = teacher_weight * masked_mse((predicted - state[:, :context]) / delta_scale,
                                        (next_state[:, :context] - state[:, :context]) / delta_scale, smooth[:, :context])
     loss = loss + action_loss(output["action_logits"], next_action[:, :context])
+    if "aux_loss" in output:  # RSSM KL term
+        loss = loss + output["aux_loss"]
     if rollout_steps == 0:
         return loss
 
@@ -130,6 +132,8 @@ def sequence_loss(model, batch, device, mean, std, delta_scale, kinematic: bool,
         rollout_loss = rollout_loss + state_loss(current / delta_scale, target / delta_scale,
                                                  still_smooth[:, step:step + 1])
         rollout_loss = rollout_loss + action_loss(output["action_logits"], next_action[:, frame:frame + 1])
+        if "aux_loss" in output:
+            rollout_loss = rollout_loss + output["aux_loss"]
         current_action = output["action_logits"].argmax(dim=-1)
     return loss + rollout_weight * rollout_loss / rollout_steps
 
@@ -148,7 +152,7 @@ def main() -> None:
     parser.add_argument("--max-batches", type=int)
     parser.add_argument("--delta-norm", action="store_true",
                         help="Scale each state-delta target by its own std so every field weighs equally in the loss")
-    parser.add_argument("--core", choices=("gru", "transformer"), default="gru")
+    parser.add_argument("--core", choices=("gru", "transformer", "mlp", "rssm"), default="gru")
     parser.add_argument("--hidden-size", type=int, default=256)
     parser.add_argument("--action-classes", type=int, default=1024,
                         help="Action-state vocabulary size; character-specific states (e.g. Kirby copy abilities) exceed 524")
