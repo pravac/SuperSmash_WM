@@ -2,5 +2,18 @@
 \toprule
 Episode & Our side & Seeds & Return $\uparrow$ & Damage dealt $\uparrow$ & Damage taken $\downarrow$ & Stocks taken $\uparrow$ & Stocks lost $\downarrow$ \\
 \midrule
+1\,s & Real player's inputs (dream) & -- & 0.000\,{\scriptsize[-0.004, 0.005]} & 3.07\,{\scriptsize[2.99, 3.15]} & 3.03\,{\scriptsize[2.95, 3.11]} & 0.017\,{\scriptsize[0.015, 0.020]} & 0.017\,{\scriptsize[0.015, 0.020]} \\
+1\,s & Behavior cloning & -- & -0.005\,{\scriptsize[-0.009, -0.001]} & 2.71\,{\scriptsize[2.64, 2.78]} & 2.94\,{\scriptsize[2.87, 3.02]} & 0.017\,{\scriptsize[0.014, 0.020]} & 0.020\,{\scriptsize[0.017, 0.023]} \\
+1\,s & RL, 1-s dreams & 3 & 0.007\,{\scriptsize[0.003, 0.011]} & 3.35\,{\scriptsize[3.27, 3.44]} & 2.86\,{\scriptsize[2.78, 2.93]} & 0.017\,{\scriptsize[0.014, 0.020]} & 0.015\,{\scriptsize[0.013, 0.018]} \\
+1\,s & RL, 3-s dreams & 3 & 0.006\,{\scriptsize[0.002, 0.010]} & 3.36\,{\scriptsize[3.28, 3.44]} & 2.93\,{\scriptsize[2.85, 3.00]} & 0.017\,{\scriptsize[0.015, 0.020]} & 0.016\,{\scriptsize[0.013, 0.019]} \\
+1\,s & What really happened & -- & 0 & 2.22 & 2.22 & 0.018 & 0.018 \\
+\multicolumn{8}{l}{\footnotesize Dream vs.\ real return correlation (real player's inputs): 0.83; episodes per row: 8192.} \\
+\midrule
+3\,s & Real player's inputs (dream) & -- & -0.001\,{\scriptsize[-0.009, 0.008]} & 10.20\,{\scriptsize[10.03, 10.37]} & 10.03\,{\scriptsize[9.86, 10.20]} & 0.064\,{\scriptsize[0.059, 0.070]} & 0.067\,{\scriptsize[0.061, 0.072]} \\
+3\,s & Behavior cloning & -- & -0.026\,{\scriptsize[-0.034, -0.017]} & 8.77\,{\scriptsize[8.62, 8.91]} & 9.41\,{\scriptsize[9.25, 9.56]} & 0.056\,{\scriptsize[0.051, 0.061]} & 0.075\,{\scriptsize[0.070, 0.081]} \\
+3\,s & RL, 1-s dreams & 3 & 0.065\,{\scriptsize[0.055, 0.074]} & 13.04\,{\scriptsize[12.81, 13.28]} & 8.33\,{\scriptsize[8.17, 8.50]} & 0.073\,{\scriptsize[0.067, 0.078]} & 0.055\,{\scriptsize[0.050, 0.060]} \\
+3\,s & RL, 3-s dreams & 3 & 0.116\,{\scriptsize[0.107, 0.125]} & 15.61\,{\scriptsize[15.34, 15.87]} & 8.00\,{\scriptsize[7.85, 8.15]} & 0.089\,{\scriptsize[0.083, 0.096]} & 0.049\,{\scriptsize[0.045, 0.054]} \\
+3\,s & What really happened & -- & 0 & 6.68 & 6.68 & 0.054 & 0.054 \\
+\multicolumn{8}{l}{\footnotesize Dream vs.\ real return correlation (real player's inputs): 0.79; episodes per row: 8192.} \\
 \bottomrule
 \end{tabular}

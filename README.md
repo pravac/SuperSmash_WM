@@ -650,3 +650,40 @@ A paper draft is in `paper/` (`main.tex`; tables and figures are rebuilt from ru
 - **Improvement for the LLMs — fine-tuning:** One epoch of LoRA (rank 16, 4,000 examples, 2.5 h for Lightning and 4.4 h for Qwen on one GPU) cuts 60-frame error by about 40% (Qwen 45.6 → 28.0, Lightning 52.6 → 31.4). Both now beat copy-last and are the best 1-frame predictors (0.2 vs 0.7 for the GRU). Every answer parses.
 - **The GRU still wins:** Its 60-frame error is 48% [38, 57] lower than fine-tuned Qwen's and 54% [45, 61] lower than Lightning's. Its action accuracy is 2.3–3.5× theirs. It has about 7,000× fewer parameters and runs a whole rollout in one forward pass, where the LLMs need 4–8 s of generation per rollout.
 - The fine-tuned 9B Qwen beats the 30B-A3B Lightning, so active parameters seem to matter more than total parameters here. Not tested: whether more than 4,000 examples narrows the gap further.
+
+**Seed study (14K replays, 3 seeds each, 1,477-replay test; 60-frame position error, 10-second median gap):**
+
+| Configuration | 60f | Action acc 60f | 10-s gap |
+|---|---|---|---|
+| GRU, teacher forcing only | 55.9 | 0.106 | 923 |
+| GRU, 1-s rollouts | 19.6 | 0.657 | 73 |
+| GRU, 1-s, weight 3, input t+1 | 19.4 | 0.682 | 74 |
+| GRU, 5-s rollouts, weight 3, input t+1 | 21.0 | 0.661 | **24** |
+| Transformer, 1-s rollouts | **18.8** | 0.632 | 77 |
+| MLP (4 frames), 1-s rollouts | 20.5 | 0.592 | 76 |
+| RSSM, teacher forcing | 89.6 | 0.075 | 1195 |
+| RSSM, 1-s rollouts | 38.0 [19.0, 74.1] | 0.458 | 354 |
+
+- **Improvement — rollouts are robust across seeds:** Rollout training cuts 60-frame error by 65% vs teacher forcing, and the 10-second gap by 13×.
+- **With rollouts, architecture matters little:** The transformer, GRU and MLP are within 9% at 60 frames. At 14K replays, the transformer is slightly best.
+- **Negative — RSSM is unstable:** One of three RSSM rollout seeds diverged (74.7 vs 19.5 and 19.9).
+- **5-s windows are stable across seeds:** The 10-second gap falls 3.1×, at the cost of 46% higher 10-frame error.
+- **68K drift, with intervals:** The 5-s fine-tune cuts the median 10-second gap from 54.7 to 27.8.
+
+**RL agents, 3 seeds pooled (8,192 replay-opponent episodes per row):**
+- **Improvement — 3-s episodes:** The agent trained in 3-s dreams takes 39% more stocks than the human (0.089 vs 0.064) and loses 27% fewer (0.049 vs 0.067).
+- **Improvement — 1-s episodes:** It loses 25% fewer stocks than BC and 12% fewer than the human.
+- **Caveat:** The result holds across seeds, but only inside the dream.
+
+**Nemotron 3.5 Super as a player (`src/llm_player.py`, 512 3-second episodes, a menu of 30 moves every 10 frames):**
+
+| Our side | Return | Stocks taken | Stocks lost |
+|---|---|---|---|
+| Random menu moves | -0.200 | 0.027 | 0.201 |
+| Nemotron, no reasoning | -0.117 | 0.027 | 0.146 |
+| Behavior cloning | -0.037 | 0.049 | 0.074 |
+| RL, 3-s dreams | **+0.092** | **0.066** | **0.043** |
+
+- **Negative for the LLM:** It beats random moves (+0.083 [0.045, 0.120] paired) but loses to BC (-0.080 [-0.118, -0.044]). It loses twice as many stocks, mostly by drifting off stage: 41% of its moves go right and 11% left.
+- **Reasoning mode not measured:** It took a median 47 s per decision, and the shared inference server went down mid-run.
+- **New option — `--replay <responses.jsonl>`:** Recomputes results from logged moves without calling the LLM. The dream is deterministic, so it reproduces the games exactly.

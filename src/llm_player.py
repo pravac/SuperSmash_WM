@@ -173,6 +173,8 @@ def main() -> None:
     parser.add_argument("--model", default="nvidia/nemotron-3.5-super-vl-120b-a12b")
     parser.add_argument("--think-tokens", type=int, default=16000)
     parser.add_argument("--concurrency", type=int, default=16)
+    parser.add_argument("--replay", type=Path, help="Responses jsonl of an earlier run: replay its logged moves "
+                        "instead of asking the LLM (the dream is deterministic, so this reproduces the games)")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 
@@ -216,6 +218,11 @@ def main() -> None:
 
     results["random_moves"] = asyncio.run(play(world, batch, args.context, args.horizon, args.decision_every, device,
                                                random_chooser))
+    replayed = {}
+    if args.replay:
+        for line in args.replay.open():
+            record = json.loads(line)
+            replayed[(record["variant"], record["episode"], record["step"])] = record["move"]
     log_path = args.output.with_suffix(".responses.jsonl")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     log = log_path.open("w")
@@ -225,6 +232,9 @@ def main() -> None:
         count = args.think_episodes if thinking else args.episodes
         sub = {key: value[:count] for key, value in batch.items()}
         semaphore = asyncio.Semaphore(args.concurrency)
+
+        async def replay_chooser(raw, action, step, alive, moves, variant=variant):
+            return [replayed.get((variant, index, step)) if alive[index] > 0 else "wait" for index in range(raw.shape[0])]
 
         async def llm_chooser(raw, action, step, alive, moves, thinking=thinking):
             async with aiohttp.ClientSession() as session:
@@ -245,7 +255,7 @@ def main() -> None:
 
         started = time.time()
         results[f"llm_{variant}"] = asyncio.run(play(world, sub, args.context, args.horizon, args.decision_every, device,
-                                                     llm_chooser))
+                                                     replay_chooser if args.replay else llm_chooser))
         timing[variant] = time.time() - started
         print(f"llm_{variant}: {count} episodes in {timing[variant]:.0f}s, "
               f"fallbacks {results[f'llm_{variant}']['fallbacks']}", flush=True)
