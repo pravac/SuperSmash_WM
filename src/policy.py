@@ -55,21 +55,27 @@ def decode_controller(stick: torch.Tensor, trigger: torch.Tensor, buttons: torch
     return torch.cat([sticks, trig[..., None], buttons.float()], dim=-1)
 
 
-def as_player(batch: dict[str, torch.Tensor], player: int) -> dict[str, torch.Tensor]:
-    """Reorder the player axis so `player` is index 0; keep only that player's controller."""
+def as_player(batch: dict[str, torch.Tensor], player: int, delay: int = 1) -> dict[str, torch.Tensor]:
+    """Reorder the player axis so `player` is index 0; keep only that player's controller.
+
+    With reaction delay d, the state seen at frame t predicts the input of frame t+d, and the
+    "own input" feature is the input of frame t+d-1 (the policy's previous decision). d=1 is the
+    undelayed policy (state at t -> input at t+1). Windows lose d-1 frames at the end.
+    """
     order = [player, 1 - player]
+    frames = batch["state"].shape[1] - (delay - 1)
     return {
-        "state": batch["state"][:, :, order],
-        "action": batch["action"][:, :, order],
+        "state": batch["state"][:, :frames, order],
+        "action": batch["action"][:, :frames, order],
         "character": batch["character"][:, order],
         "stage": batch["stage"],
-        "own_input": batch["input"][:, :, player],
-        "next_own_input": batch["next_input"][:, :, player],
+        "own_input": batch["input"][:, delay - 1:, player],
+        "next_own_input": batch["next_input"][:, delay - 1:, player],
     }
 
 
-def both_perspectives(batch: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
-    views = [as_player(batch, 0), as_player(batch, 1)]
+def both_perspectives(batch: dict[str, torch.Tensor], delay: int = 1) -> dict[str, torch.Tensor]:
+    views = [as_player(batch, 0, delay), as_player(batch, 1, delay)]
     return {key: torch.cat([views[0][key], views[1][key]]) for key in views[0]}
 
 
@@ -80,6 +86,7 @@ class MeleePolicy(nn.Module):
                  hidden_size: int = 256, layers: int = 2, action_embed_size: int = 32,
                  character_embed_size: int = 16, stage_embed_size: int = 8) -> None:
         super().__init__()
+        self.delay = 1  # reaction delay in frames; set from the checkpoint by load_policy
         self.action_embedding = nn.Embedding(action_classes, action_embed_size)
         self.character_embedding = nn.Embedding(CHARACTER_CLASSES, character_embed_size)
         self.stage_embedding = nn.Embedding(STAGE_CLASSES, stage_embed_size)

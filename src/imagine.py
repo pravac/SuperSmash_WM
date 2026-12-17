@@ -75,7 +75,13 @@ def load_policy(path: str | Path, device: torch.device) -> MeleePolicy:
     checkpoint = torch.load(path, map_location=device, weights_only=True)
     policy = MeleePolicy(**checkpoint["model_config"]).to(device)
     policy.load_state_dict(checkpoint["model"])
+    policy.delay = checkpoint_delay(checkpoint)
     return policy
+
+
+def checkpoint_delay(checkpoint: dict) -> int:
+    """Reaction delay of a behavior-cloning (target_config) or RL (delay) checkpoint; 1 if undelayed."""
+    return int(checkpoint.get("delay") or (checkpoint.get("target_config") or {}).get("delay", 1))
 
 
 def reward(previous_raw: torch.Tensor, next_raw: torch.Tensor, previous_action: torch.Tensor,
@@ -110,6 +116,11 @@ def imagine(world: WorldModel, agent: MeleePolicy, opponent: MeleePolicy, batch:
     Returns per-step tensors [B, H]: log_prob, reward, alive (1 until the episode ends), kl (agent
     vs reference), damage_dealt, damage_taken, stocks_taken, stocks_lost; and features [B, H+1, F]
     (the agent's memory at each decision, plus one after the last frame for bootstrapping).
+
+    Reaction delay (policy.delay = d, see src/policy.as_player): a decision made at step s is applied
+    at step s+d-1. The first d-1 dreamed frames replay the inputs the real player had already committed,
+    and during the burn-in each policy sees its own input d-1 frames ahead, exactly as in training.
+    Recorded inputs (agent_inputs / opponent_inputs) are applied as given.
     """
     state_raw = batch["state"].to(device)
     controller = batch["input"].to(device)
@@ -123,10 +134,22 @@ def imagine(world: WorldModel, agent: MeleePolicy, opponent: MeleePolicy, batch:
         opponent_view = (swap(frames_state, 2), swap(frames_action, 2), opponent_input, swap(character, 1), stage)
         return agent_view, opponent_view
 
+    agent_delay = 1 if agent_inputs is not None else getattr(agent, "delay", 1)
+    opponent_delay = 1 if opponent_inputs is not None else getattr(opponent, "delay", 1)
+    # The burn-in shows each policy its input `trained_delay`-1 frames ahead, as in its training. A policy
+    # trained undelayed but run with a delay (policy.trained_delay=1, policy.delay=d) is simply slowed down.
+    agent_view_delay = 1 if agent_inputs is not None else getattr(agent, "trained_delay", agent_delay)
+    opponent_view_delay = 1 if opponent_inputs is not None else getattr(opponent, "trained_delay", opponent_delay)
+    agent_decisions, opponent_decisions = [], []
+
+    def own(player: int, delay: int, start: int, stop: int):
+        return controller[:, start + delay - 1:stop + delay - 1, player]
+
     # Burn-in on real history. Memory up to frame context-2 needs no gradient.
     with torch.no_grad():
         agent_view, opponent_view = views(state[:, :context - 1], action[:, :context - 1],
-                                          controller[:, :context - 1, 0], controller[:, :context - 1, 1])
+                                          own(0, agent_view_delay, 0, context - 1),
+                                          own(1, opponent_view_delay, 0, context - 1))
         agent_hidden = agent(*agent_view)["hidden"]
         reference_hidden = opponent(*agent_view)["hidden"]
         opponent_hidden = opponent(*opponent_view)["hidden"]
@@ -135,7 +158,8 @@ def imagine(world: WorldModel, agent: MeleePolicy, opponent: MeleePolicy, batch:
                                    action=action[:, :context - 1], character=character, stage=stage)["hidden"]
 
     last = slice(context - 1, context)
-    agent_view, opponent_view = views(state[:, last], action[:, last], controller[:, last, 0], controller[:, last, 1])
+    agent_view, opponent_view = views(state[:, last], action[:, last], own(0, agent_view_delay, context - 1, context),
+                                      own(1, opponent_view_delay, context - 1, context))
     agent_out = agent(*agent_view, hidden=agent_hidden)
     with torch.no_grad():
         reference_out = opponent(*agent_view, hidden=reference_hidden)
@@ -156,7 +180,15 @@ def imagine(world: WorldModel, agent: MeleePolicy, opponent: MeleePolicy, batch:
                               else sample_controller(opponent_out, opponent_temperature))
         records["log_prob"].append(log_prob(agent_out, agent_input)[:, -1])
         records["kl"].append(kl_divergence(agent_out, reference_out)[:, -1])
-        inputs = torch.stack([agent_input, opponent_input], dim=2)  # [B, 1, 2, 12]
+        agent_decisions.append(agent_input)
+        opponent_decisions.append(opponent_input)
+        applied = []
+        for player, delay, decisions in ((0, agent_delay, agent_decisions), (1, opponent_delay, opponent_decisions)):
+            if step < delay - 1:  # committed before the dream started
+                applied.append(controller[:, context + step:context + step + 1, player])
+            else:
+                applied.append(decisions[step - (delay - 1)])
+        inputs = torch.stack(applied, dim=2)  # [B, 1, 2, 12]
 
         with torch.no_grad():
             world_input = inputs if world.input_next else previous_inputs

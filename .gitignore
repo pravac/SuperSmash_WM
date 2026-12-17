@@ -42,3 +42,5 @@ logs/
 build/
 dist/
 *.egg-info/
+third_party/
+.venv_slippi_ai/
