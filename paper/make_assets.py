@@ -324,6 +324,14 @@ def table_llm_sft() -> dict:
             lines.append(f"{label}, {suffix} & {100 * r['parse_rate']:.0f}\\% & " +
                          " & ".join(ci(r[f"position_{h}"], 1) for h in HORIZONS) +
                          f" & {ci(r['action_60'], 2)} & +{up['uplift']:.0f}\\%\\,{{\\scriptsize[{up['uplift_low']:.0f}, {up['uplift_high']:.0f}]}} \\\\")
+    big = load(RUNS / "llm_sft" / "qwen35_9b_16k" / "eval_sft.json")
+    if big:  # same recipe on four times the examples
+        name, r = next(iter(big["methods"].items()))
+        up = r["paired_vs_world_model"]["position_60"]
+        out[("qwen35_9b_16k", "sft")] = r
+        lines.append(f"Qwen3.5-9B, LoRA fine-tuned, 16K examples & {100 * r['parse_rate']:.0f}\\% & " +
+                     " & ".join(ci(r[f"position_{h}"], 1) for h in HORIZONS) +
+                     f" & {ci(r['action_60'], 2)} & +{up['uplift']:.0f}\\%\\,{{\\scriptsize[{up['uplift_low']:.0f}, {up['uplift_high']:.0f}]}} \\\\")
     lines.append("\\midrule")
     lines.append("GRU world model, fine-tuned (ours) & -- & " + " & ".join(ci(m[gru][f"position_{h}"], 1) for h in HORIZONS) +
                  f" & {ci(m[gru]['action_60'], 2)} & -- \\\\")

@@ -398,6 +398,11 @@ Gaps are mean distance between dream and real positions, in game units (a charac
 
 The first three columns are test-set error on the 78 original test replays; the rest are median dream-vs-real gaps over 10-second clips.
 
+**Negative — a second fine-tune adds almost nothing (`..._tw3_ft2`):** 2 more epochs from the fine-tuned model at lr 1e-4.
+- **Short horizons:** 1-frame error 0.75 (was 0.70), 10-frame 3.44 (3.45), 60-frame 14.95 (15.07).
+- **Long horizons:** median 10-second gap 26.6 (was 27.8 on the same 300 clips); mean paired change 0.8 [-0.2, 1.8], not significant. At 5 s it is 0.8 [0.1, 1.6] lower.
+- **Decision:** The first fine-tune stays the main model; RL agents and all comparisons use it.
+
 - **Improvement — one model for both:** It has the best 60-frame error yet (15.07; 16.39 on the 20K test vs 16.98), all 12 fields beat the best baseline at 60f, and 10-second drift is 2.1× lower than its starting point (52 → 25). The dreamed characters stay as spread out as the real ones (43 vs 44 units from centre at 10 s), and 2-second drift is the lowest of any model.
 - **Negative:** 10-frame error is 14% worse than the roll60 model (3.45 vs 3.03), and 60-frame action accuracy is 0.691 vs 0.696.
 - This model now drives every mode of the browser game. An RL fighter is being retrained in it.
@@ -649,7 +654,19 @@ A paper draft is in `paper/` (`main.tex`; tables and figures are rebuilt from ru
 - **Negative for the LLMs — zero-shot:** Both small models, like the 120B model, are worse than copy-last at 60 frames. The GRU's 60-frame error is 68–72% lower than either.
 - **Improvement for the LLMs — fine-tuning:** One epoch of LoRA (rank 16, 4,000 examples, 2.5 h for Lightning and 4.4 h for Qwen on one GPU) cuts 60-frame error by about 40% (Qwen 45.6 → 28.0, Lightning 52.6 → 31.4). Both now beat copy-last and are the best 1-frame predictors (0.2 vs 0.7 for the GRU). Every answer parses.
 - **The GRU still wins:** Its 60-frame error is 48% [38, 57] lower than fine-tuned Qwen's and 54% [45, 61] lower than Lightning's. Its action accuracy is 2.3–3.5× theirs. It has about 7,000× fewer parameters and runs a whole rollout in one forward pass, where the LLMs need 4–8 s of generation per rollout.
-- The fine-tuned 9B Qwen beats the 30B-A3B Lightning, so active parameters seem to matter more than total parameters here. Not tested: whether more than 4,000 examples narrows the gap further.
+- The fine-tuned 9B Qwen beats the 30B-A3B Lightning, so active parameters seem to matter more than total parameters here. More data is tested below.
+
+**Qwen3.5-9B fine-tuned on 16,000 examples (`runs/llm_sft/qwen35_9b_16k`, 7.4 h on one GPU):** same recipe and test rollouts, four times the examples.
+
+| Predictor (200 rollouts) | 1f | 10f | 60f | action acc 60f |
+|---|---|---|---|---|
+| Qwen3.5-9B, 4,000 examples | 0.2 | 6.0 | 28.0 | 0.31 |
+| Qwen3.5-9B, 16,000 examples | 0.2 | 4.8 | 25.5 | 0.47 |
+| GRU, 5-s fine-tune | 0.7 | **4.1** | **14.5** | **0.71** |
+
+- **Improvement for the LLM — more data helps:** 60-frame error falls 9% [1, 17] and 10-frame error 20% [12, 32], paired. Action accuracy rises from 0.31 to 0.47.
+- **The GRU still wins:** Its 60-frame error is 43% [31, 53] lower (was 48%) and its action accuracy 1.5× higher.
+- **Negative — slow scaling:** Four times the data bought 9% at 60 frames. Closing the gap this way would cost far more compute than the GRU's 19 GPU-hours.
 
 **Seed study (14K replays, 3 seeds each, 1,477-replay test; 60-frame position error, 10-second median gap):**
 
