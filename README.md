@@ -687,3 +687,15 @@ A paper draft is in `paper/` (`main.tex`; tables and figures are rebuilt from ru
 - **Negative for the LLM:** It beats random moves (+0.083 [0.045, 0.120] paired) but loses to BC (-0.080 [-0.118, -0.044]). It loses twice as many stocks, mostly by drifting off stage: 41% of its moves go right and 11% left.
 - **Reasoning mode not measured:** It took a median 47 s per decision, and the shared inference server went down mid-run.
 - **New option — `--replay <responses.jsonl>`:** Recomputes results from logged moves without calling the LLM. The dream is deterministic, so it reproduces the games exactly.
+
+**Qwen3.5-9B trained as a player with RL in the dream (`src/llm_player_rl.py`):** Same menu, prompt and 512 test episodes as the Nemotron player. Each update plays 16 training starts 4 times with sampled answers. Every answer gets its episode's return minus its group's mean (a GRPO-style baseline). LoRA rank 16, lr 2e-5, about 75 s per update on one GPU.
+
+| Qwen3.5-9B player (512 test episodes) | Return | Stocks taken | Stocks lost |
+|---|---|---|---|
+| Zero-shot | -0.299 | 0.047 | 0.354 |
+| After 20 RL updates (~25 min) | **-0.080** | 0.049 | 0.148 |
+| After 40 RL updates | -0.093 | 0.033 | 0.125 |
+
+- **Improvement — RL works on the LLM:** Zero-shot, Qwen is worse than random moves. After 20 updates it beats random moves by +0.119 [0.080, 0.157] and the 120B Nemotron by +0.036 [0.003, 0.070], paired.
+- **Most of the gain is survival:** Stocks lost per episode fall from 0.35 to 0.15. Stocks taken do not rise.
+- **Negative — still below non-LLM players:** It trails BC (-0.043 [-0.083, -0.006]) and both RL agents. Updates 20 to 40 brought no further test gain. The 80-update result is pending.
