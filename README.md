@@ -725,5 +725,28 @@ A paper draft is in `paper/` (`main.tex`; tables and figures are rebuilt from ru
 - **Two advantages for us:** Our agents were trained in this world model, and they react on the next frame. slippi-ai reacts 21 frames late.
 - **Equal delay — a tie:** Slowed to slippi-ai's delay without retraining, our best agent ties master (+0.018 [-0.015, 0.053] in their favour) and super-gm (+0.004 [-0.028, 0.037]).
 - **Negative — delay costs our agents about 0.1 return:** Our BC policy, never trained to act ahead, falls well below slippi-ai.
-- **In progress:** Delay-trained BC (`policy_full_d22`, hidden 256) and a bigger BC (hidden 512, 3 layers), with and without delay, all on 68K replays. RL on top of the delayed BC comes next.
+
+**Delay-trained policies and a bigger BC (68K replays, 4 epochs each; same 512 test episodes):**
+
+| Our side | Delay | Return | Stocks taken | Stocks lost |
+|---|---|---|---|---|
+| BC, slowed by 21 (from above) | 21 | -0.109 | 0.037 | 0.111 |
+| BC, delay-trained (`policy_full_d22`) | 21 | -0.042 | 0.041 | 0.068 |
+| BC, delay-trained, bigger (`policy_full_h512l3_d22`) | 21 | -0.037 | 0.041 | 0.064 |
+| RL, 3-s dreams, slowed by 21 (from above) | 21 | -0.012 | 0.041 | 0.078 |
+| **RL, 3-s dreams, delay-trained (`agent_v8_d22_h180`)** | 21 | **+0.030** | 0.062 | 0.062 |
+| BC, bigger, no delay (`policy_full_h512l3`) | 0 | -0.032 | 0.035 | 0.064 |
+
+| BC policy (test set, 1,477 replays) | Loss | Exact input, all frames | Exact input, changed frames |
+|---|---|---|---|
+| Hidden 256, 2 layers, 8 epochs (old) | 0.454 | 0.785 | 0.271 |
+| Hidden 512, 3 layers, 4 epochs | **0.436** | **0.789** | **0.285** |
+| Hidden 256, delay 22 | 0.474 | 0.782 | 0.262 |
+| Hidden 512, 3 layers, delay 22 | 0.448 | 0.787 | 0.279 |
+
+- **Improvement — training with the delay recovers most of its cost:** Delay-trained BC scores -0.042 at delay 21. The slowed-down BC scores -0.109 and the undelayed BC -0.037.
+- **Improvement — fair comparison with slippi-ai:** The delay-trained RL agent scores +0.030. Paired, it is +0.038 [0.004, 0.073] above super-gm, +0.024 [-0.006, 0.054] above master, and +0.042 [0.009, 0.077] above our slowed-down agent.
+- **Caveat:** Our agent still has the home advantage: it was trained in this world model. One seed.
+- **Improvement — bigger BC imitates better:** Changed-frame accuracy rises from 0.271 to 0.285, and loss falls from 0.454 to 0.436, in half the epochs.
+- **Negative — bigger BC does not play better in the dream:** Its return is +0.005 [-0.026, 0.036] above the old BC, and +0.004 [-0.026, 0.036] with delay. RL on top of the bigger BC is untested.
 
