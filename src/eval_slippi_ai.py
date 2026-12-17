@@ -162,6 +162,8 @@ def main() -> None:
     parser.add_argument("--processed", type=Path, default=Path("data/processed/replays_20k"))
     parser.add_argument("--reference", type=Path, default=Path("runs/llm_player/nemotron.json"))
     parser.add_argument("--episodes", type=int, default=512)
+    parser.add_argument("--no-reference", action="store_true",
+                        help="Skip pairing with --reference (use with another world model or episode count)")
     parser.add_argument("--context", type=int, default=60)
     parser.add_argument("--horizon", type=int, default=180)
     parser.add_argument("--output", type=Path, required=True)
@@ -175,6 +177,8 @@ def main() -> None:
     characters = np.array([[MELEE_CHARACTER.get(n, 0) for n in row] for row in names], dtype=np.int64)
     stages = np.array([MELEE_STAGE.get(name_of(Stage, s), 0) for s in batch["stage"].reshape(-1).tolist()], np.int64)
     reference = json.loads(args.reference.read_text())
+    if args.no_reference or len(next(iter(reference["per_episode"].values()))["return"]) != args.episodes:
+        reference = {"per_episode": {}}  # other world model or episode count: nothing to pair with
 
     summary = {"episodes": args.episodes, "horizon": args.horizon, "methods": {}, "per_episode": {}}
     if args.output.exists():

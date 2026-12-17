@@ -750,3 +750,35 @@ A paper draft is in `paper/` (`main.tex`; tables and figures are rebuilt from ru
 - **Improvement — bigger BC imitates better:** Changed-frame accuracy rises from 0.271 to 0.285, and loss falls from 0.454 to 0.436, in half the epochs.
 - **Negative — bigger BC does not play better in the dream:** Its return is +0.005 [-0.026, 0.036] above the old BC, and +0.004 [-0.026, 0.036] with delay. RL on top of the bigger BC is untested.
 
+**Bigger test, stronger agents, neutral ground (all at delay 21, first 21 frames committed):** `logs/opt/strong_eval.sh`, results in `runs/slippi_ai/fair_4096.json` and `runs/slippi_ai/neutral_tf.json`.
+- **Bigger test:** 4,096 episodes in our GRU world model (4,019 with a character slippi-ai plays).
+- **Neutral ground:** 2,048 episodes (2,014 for slippi-ai) in the transformer world model `tf_full_kin_roll60_mask_stable_next`, which no agent trained in. `--no-reference` skips pairing with the 512-episode file.
+- **Stronger agents:** two more seeds of `agent_v8_d22_h180` (`_s8`, `_s9`), an 8,000-iteration run (`_long`), and RL from the bigger delay-trained BC (`agent_v9_big_d22_h180`, 3,000 iterations).
+
+| Player (delay 21) | Own world model, 4,019 episodes | Neutral world model, 2,014 episodes |
+|---|---|---|
+| BC, delay-trained | -0.032 [-0.044, -0.021] | +0.032 [0.016, 0.047] |
+| RL, delay-trained, seed 7 | +0.034 [0.021, 0.046] | +0.071 [0.056, 0.085] |
+| RL, delay-trained, seed 8 | +0.041 [0.028, 0.054] | +0.069 [0.054, 0.083] |
+| RL, delay-trained, seed 9 | +0.034 [0.021, 0.047] | +0.066 [0.052, 0.081] |
+| RL, delay-trained, 8,000 iterations | +0.070 [0.057, 0.082] | **+0.091** [0.076, 0.106] |
+| RL, delay-trained, from bigger BC | **+0.073** [0.060, 0.085] | +0.090 [0.076, 0.105] |
+| slippi-ai master | +0.013 [0.001, 0.025] | +0.075 [0.061, 0.090] |
+| slippi-ai super-gm | +0.006 [-0.006, 0.018] | +0.057 [0.042, 0.072] |
+
+| Paired difference in return (ours minus slippi-ai) | Own, vs master | Own, vs super-gm | Neutral, vs master | Neutral, vs super-gm |
+|---|---|---|---|---|
+| 3 seeds, 3,000 iterations (mean) | +0.023 [0.013, 0.033] | +0.030 [0.020, 0.041] | -0.007 [-0.017, 0.004] | +0.012 [0.001, 0.022] |
+| 8,000 iterations | +0.056 [0.045, 0.067] | +0.063 [0.052, 0.075] | +0.016 [0.003, 0.028] | +0.034 [0.021, 0.046] |
+| From bigger BC | +0.059 [0.048, 0.070] | +0.066 [0.055, 0.078] | +0.015 [0.004, 0.026] | +0.033 [0.021, 0.045] |
+
+- **Improvement — ahead of slippi-ai on neutral ground:** Both stronger agents beat master and super-gm in a world model they never trained in, at equal delay. Intervals are above zero.
+- **Negative — the base recipe only ties master there:** Its lead in our own world model (+0.023) was home advantage; on neutral ground it is -0.007 [-0.017, 0.004].
+- **Improvement — longer RL helps:** 8,000 iterations beat 3,000 by 0.036 [0.026, 0.046] at home and 0.020 [0.010, 0.030] on neutral ground.
+- **Improvement — bigger BC helps RL:** RL from the bigger BC reaches in 3,000 iterations what the small one needs 8,000 for (+0.039 [0.029, 0.050] over seed 7 at home). Undelayed, the same swap (`agent_v9_big_h180`, +0.102) is not significantly better than v7 (+0.010 [-0.021, 0.040], 512 episodes).
+- **Caveats:**
+  - Margins over master are small, about 1.5 damage points per 3-second episode.
+  - Each stronger agent is one seed.
+  - Both world models learned from the same replays. slippi-ai trained in the real game and sees here a state without invulnerability or items.
+  - This does not show our agent would beat slippi-ai in the real game.
+
