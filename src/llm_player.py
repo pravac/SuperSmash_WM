@@ -30,7 +30,7 @@ from torch.utils.data import DataLoader
 from src.dataset import discover_split_files
 from src.dynamics import next_state
 from src.eval_agent import swap_batch
-from src.imagine import imagine, load_policy, reward
+from src.imagine import checkpoint_delay, imagine, load_policy, reward
 from src.llm_world import STAGE_GEOMETRY, ask, name_of
 from src.imagine import load_world_model
 from src.policy import MeleePolicy
@@ -189,6 +189,7 @@ def main() -> None:
         checkpoint = torch.load(path, map_location=device, weights_only=True)
         agent = MeleePolicy(**checkpoint["model_config"]).to(device).eval()
         agent.load_state_dict(checkpoint["agent"])
+        agent.delay = checkpoint_delay(checkpoint)
         agents[f"rl:{path.parent.name}"] = agent
 
     files = discover_split_files(args.processed, "test")[:400]

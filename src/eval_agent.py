@@ -27,7 +27,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from src.dataset import discover_split_files
-from src.imagine import imagine, load_policy, load_world_model, reward
+from src.imagine import checkpoint_delay, imagine, load_policy, load_world_model, reward
 from src.policy import MeleePolicy
 from src.train_agent import in_game_dataset
 
@@ -85,6 +85,8 @@ def main() -> None:
     parser.add_argument("--damage-scale", type=float, default=0.01)
     parser.add_argument("--stock-value", type=float, default=1.0)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--slow-down", type=int, default=0,
+                        help="Apply every policy's decisions this many frames later than it was trained for")
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -96,7 +98,11 @@ def main() -> None:
         checkpoint = torch.load(args.agent, map_location=device, weights_only=True)
         rl = MeleePolicy(**checkpoint["model_config"]).to(device).eval()
         rl.load_state_dict(checkpoint["agent"])
+        rl.delay = checkpoint_delay(checkpoint)
         agents["rl"] = rl
+    for policy in agents.values():
+        policy.trained_delay = policy.delay
+        policy.delay += args.slow_down
 
     files = discover_split_files(args.processed, args.split)[:args.max_replays]
     loader = DataLoader(in_game_dataset(files, args.context, args.horizon), batch_size=args.batch_size, shuffle=True,

@@ -25,8 +25,8 @@ from src.policy import MeleePolicy, both_perspectives, input_changed, input_matc
 from src.train import lr_factor, save_checkpoint
 
 
-def prepare(batch, device, mean, std):
-    view = {key: value.to(device) for key, value in both_perspectives(batch).items()}
+def prepare(batch, device, mean, std, delay: int = 1):
+    view = {key: value.to(device) for key, value in both_perspectives(batch, delay).items()}
     view["state"] = (view["state"] - mean) / std
     return view
 
@@ -36,7 +36,7 @@ def batch_loss(model, view):
     return policy_loss(output, view["next_own_input"]), output
 
 
-def evaluate(model, loader, device, mean, std) -> dict:
+def evaluate(model, loader, device, mean, std, delay: int = 1) -> dict:
     """Accuracy of the greedy policy and of copy-last, on all frames and on frames where input changed."""
     totals: dict[str, dict[str, float]] = {"policy": {}, "copy_last": {}, "policy_changed": {}, "copy_last_changed": {}}
     frames = changed_frames = 0
@@ -45,7 +45,7 @@ def evaluate(model, loader, device, mean, std) -> dict:
     model.eval()
     with torch.no_grad():
         for batch in loader:
-            view = prepare(batch, device, mean, std)
+            view = prepare(batch, device, mean, std, delay)
             loss, output = batch_loss(model, view)
             loss_sum += float(loss)
             batches += 1
@@ -74,6 +74,8 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=64, help="Replay windows per batch; each is used from both players' view")
     parser.add_argument("--learning-rate", type=float, default=1e-3)
     parser.add_argument("--hidden-size", type=int, default=256)
+    parser.add_argument("--layers", type=int, default=2)
+    parser.add_argument("--delay", type=int, default=1, help="Reaction delay: state at t predicts the input of frame t+delay")
     parser.add_argument("--action-classes", type=int, default=1024)
     parser.add_argument("--grad-clip", type=float, default=1.0)
     parser.add_argument("--max-batches", type=int)
@@ -95,8 +97,10 @@ def main() -> None:
         std = torch.tensor(stats["std"], device=device)
         model = MeleePolicy(**checkpoint["model_config"]).to(device)
         model.load_state_dict(checkpoint["model"])
+        delay = (checkpoint.get("target_config") or {}).get("delay", 1)
         files = discover_split_files(args.processed, args.split)[:args.max_replays]
-        summary = evaluate(model, DataLoader(SequenceDataset(files), batch_size=args.batch_size), device, mean, std)
+        summary = evaluate(model, DataLoader(SequenceDataset(files, sequence_length=120 + delay - 1), batch_size=args.batch_size),
+                           device, mean, std, delay)
         summary.update({"checkpoint": str(args.evaluate), "split": args.split, "replays": len(files)})
         text = json.dumps(summary, indent=2)
         if args.output:
@@ -115,10 +119,13 @@ def main() -> None:
     std = torch.tensor(stats["std"], device=device)
     (args.runs / "args.json").write_text(json.dumps({k: str(v) for k, v in vars(args).items()}, indent=2))
 
-    train_loader = DataLoader(SequenceDataset(discover_split_files(args.processed, "train")),
-                              batch_size=args.batch_size, shuffle=True)
-    val_loader = DataLoader(SequenceDataset(discover_split_files(args.processed, "val")), batch_size=args.batch_size)
-    model_config = {"hidden_size": args.hidden_size, "action_classes": args.action_classes}
+    length = 120 + args.delay - 1  # every window keeps 120 usable frames
+    train_loader = DataLoader(SequenceDataset(discover_split_files(args.processed, "train"), sequence_length=length,
+                                              window_stride=length), batch_size=args.batch_size, shuffle=True)
+    val_loader = DataLoader(SequenceDataset(discover_split_files(args.processed, "val"), sequence_length=length,
+                                            window_stride=length), batch_size=args.batch_size)
+    model_config = {"hidden_size": args.hidden_size, "action_classes": args.action_classes, "layers": args.layers}
+    target_config = {"delay": args.delay}
     model = MeleePolicy(**model_config).to(device)
     print(json.dumps({"model_config": model_config, "parameters": sum(p.numel() for p in model.parameters())}), flush=True)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
@@ -138,7 +145,7 @@ def main() -> None:
         model.train()
         train_loss = 0.0
         for batch_index, batch in enumerate(train_loader, start=1):
-            loss, _ = batch_loss(model, prepare(batch, device, mean, std))
+            loss, _ = batch_loss(model, prepare(batch, device, mean, std, args.delay))
             optimizer.zero_grad()
             loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)
@@ -149,15 +156,17 @@ def main() -> None:
                 print(json.dumps({"epoch": epoch, "batch": batch_index, "loss": float(loss.detach())}), flush=True)
             if args.max_batches and batch_index >= args.max_batches:
                 break
-        val = evaluate(model, val_loader, device, mean, std)
+        val = evaluate(model, val_loader, device, mean, std, args.delay)
         metrics = {"epoch": epoch, "train_loss": train_loss / max(1, batch_index), "val_loss": val["loss"],
                    "val_exact": val["policy"]["exact"], "val_exact_changed": val["policy_changed"]["exact"],
                    "learning_rate": scheduler.get_last_lr()[0]}
         print(json.dumps(metrics), flush=True)
         if metrics["val_loss"] < best_val:
             best_val = metrics["val_loss"]
-            save_checkpoint(args.runs / "best.pt", model, optimizer, epoch, metrics, best_val, model_config, {}, scheduler)
-        save_checkpoint(args.runs / "latest.pt", model, optimizer, epoch, metrics, best_val, model_config, {}, scheduler)
+            save_checkpoint(args.runs / "best.pt", model, optimizer, epoch, metrics, best_val, model_config, target_config,
+                            scheduler)
+        save_checkpoint(args.runs / "latest.pt", model, optimizer, epoch, metrics, best_val, model_config, target_config,
+                        scheduler)
         with (args.runs / "metrics.jsonl").open("a") as handle:
             handle.write(json.dumps(metrics) + "\n")
 

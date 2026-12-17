@@ -183,7 +183,7 @@ def main() -> None:
             with (args.runs / "metrics.jsonl").open("a") as handle:
                 handle.write(json.dumps(result) + "\n")
             torch.save({"iteration": iteration, "agent": agent.state_dict(), "value_head": value_head.state_dict(),
-                        "optimizer": optimizer.state_dict(), "model_config": json.loads(json.dumps(
+                        "optimizer": optimizer.state_dict(), "delay": reference.delay, "model_config": json.loads(json.dumps(
                             torch.load(args.policy, map_location="cpu", weights_only=True)["model_config"]))}, latest)
 
 

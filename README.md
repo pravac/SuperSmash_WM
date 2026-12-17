@@ -701,3 +701,29 @@ A paper draft is in `paper/` (`main.tex`; tables and figures are rebuilt from ru
 - **Most of the gain is survival:** Stocks lost per episode fall from 0.35 to 0.15. Stocks taken do not rise.
 - **Negative — still below non-LLM players:** It trails BC (-0.043 [-0.083, -0.006]) and both RL agents. Updates 20 to 80 brought no further test gain. The final player still beats Nemotron by +0.032 [0.002, 0.063] and trails BC by -0.048 [-0.079, -0.018].
 - **Problem — learning signal dries up:** The policy became nearly deterministic. Answers from groups whose 4 episodes all had the same return get zero advantage. Their share rose from about a quarter to three-quarters by the final update. Next: sample at a higher temperature, use more samples per start, or add a per-decision reward.
+
+**Against slippi-ai (Phillip), `src/eval_slippi_ai.py`:** slippi-ai's released ONNX models (general RL models for 18 characters, at rating tiers bronze to super-gm) play our side in the same 512-episode replay-opponent test, inside our world model.
+- **How it runs:** A bridge (`src/slippi_ai_server.py`, in its own env `.venv_slippi_ai` with `third_party/slippi-ai`) gives them our dreamed state in their observation format. Their own delay queue, observation filter and controller decoder are used. Missing: invulnerability and items. 508 of the 512 episodes use a character they play.
+- **New options:** `--slow-down N` (in `src/eval_agent.py` and `src/eval_slippi_ai.py`) applies our policies' decisions N frames late. `src/train_policy.py --delay D` trains a policy that predicts the input D frames ahead. `src/imagine.py` handles both with a decision queue, and reproduces the old results exactly when there is no delay.
+
+| Our side | Delay | Return | Stocks taken | Stocks lost |
+|---|---|---|---|---|
+| BC | 0 | -0.037 | 0.049 | 0.074 |
+| RL, 3-s dreams | 0 | **+0.092** | 0.066 | 0.043 |
+| slippi-ai super-gm | 21 | -0.001 | 0.047 | 0.053 |
+| slippi-ai master | 21 | +0.026 | 0.061 | 0.043 |
+| slippi-ai diamond / gold / bronze | 21 | +0.019 / -0.020 / -0.033 | | |
+| BC, slowed by 21 | 21 | -0.109 | 0.037 | 0.111 |
+| RL, 1-s dreams, slowed by 21 | 21 | -0.057 | 0.045 | 0.096 |
+| RL, 3-s dreams, slowed by 21 | 21 | -0.012 | 0.041 | 0.078 |
+| slippi-ai master, first 21 frames committed* | 21 | +0.006 | 0.049 | 0.047 |
+| slippi-ai super-gm, first 21 frames committed* | 21 | -0.008 | 0.051 | 0.061 |
+
+\* The first 21 dreamed frames use the human's already committed inputs, exactly as for our delayed agents.
+
+- **Undelayed, our RL agent beats every slippi-ai tier:** by 0.067–0.126 return, all intervals above zero. Every tier beats or ties our BC policy.
+- **Two advantages for us:** Our agents were trained in this world model, and they react on the next frame. slippi-ai reacts 21 frames late.
+- **Equal delay — a tie:** Slowed to slippi-ai's delay without retraining, our best agent ties master (+0.018 [-0.015, 0.053] in their favour) and super-gm (+0.004 [-0.028, 0.037]).
+- **Negative — delay costs our agents about 0.1 return:** Our BC policy, never trained to act ahead, falls well below slippi-ai.
+- **In progress:** Delay-trained BC (`policy_full_d22`, hidden 256) and a bigger BC (hidden 512, 3 layers), with and without delay, all on 68K replays. RL on top of the delayed BC comes next.
+
