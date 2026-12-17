@@ -695,7 +695,9 @@ A paper draft is in `paper/` (`main.tex`; tables and figures are rebuilt from ru
 | Zero-shot | -0.299 | 0.047 | 0.354 |
 | After 20 RL updates (~25 min) | **-0.080** | 0.049 | 0.148 |
 | After 40 RL updates | -0.093 | 0.033 | 0.125 |
+| After 80 RL updates (final, 2 h) | -0.085 | 0.031 | 0.113 |
 
 - **Improvement — RL works on the LLM:** Zero-shot, Qwen is worse than random moves. After 20 updates it beats random moves by +0.119 [0.080, 0.157] and the 120B Nemotron by +0.036 [0.003, 0.070], paired.
 - **Most of the gain is survival:** Stocks lost per episode fall from 0.35 to 0.15. Stocks taken do not rise.
-- **Negative — still below non-LLM players:** It trails BC (-0.043 [-0.083, -0.006]) and both RL agents. Updates 20 to 40 brought no further test gain. The 80-update result is pending.
+- **Negative — still below non-LLM players:** It trails BC (-0.043 [-0.083, -0.006]) and both RL agents. Updates 20 to 80 brought no further test gain. The final player still beats Nemotron by +0.032 [0.002, 0.063] and trails BC by -0.048 [-0.079, -0.018].
+- **Problem — learning signal dries up:** The policy became nearly deterministic. Answers from groups whose 4 episodes all had the same return get zero advantage. Their share rose from about a quarter to three-quarters by the final update. Next: sample at a higher temperature, use more samples per start, or add a per-decision reward.
