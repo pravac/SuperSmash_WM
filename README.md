@@ -416,7 +416,19 @@ The first three columns are test-set error on the 78 original test replays; the 
 - **10 seconds:** median gap 22.4 against 27.8; mean paired reduction 13% [8, 18] over 300 clips. Dream spread 44.0 against 42.3 real, so no collapse.
 - **1 frame:** unchanged (0.87 against 0.85).
 - **Meaning:** The 1.3M model was limited by capacity, not by the recipe. Validation loss fell from 1.65 to 1.24 at 1-s windows.
-- **Not done:** RL agents, LLM comparisons and the browser demo still use the 256 model. Agents trained in the 512 model do not play better (see the slippi-ai section). One seed.
+- **Not done:** RL agents, LLM comparisons and the browser demo still use the 256 model. Agents trained in the 512 model do not play better (see the slippi-ai section).
+
+**Improvement — the 512 gain repeats on three seeds (14K replays, `runs/paper/gru512_roll60_s7/8/9`, `logs/opt/gru512_seeds.sh`):**
+
+| 14K replays, 3 seeds, 1,477 test replays | 1 frame | 10 frames | 60 frames | action acc 60f | gap at 10 s |
+|---|---|---|---|---|---|
+| GRU 256, 1-s rollouts | 1.07 | 4.16 | 19.57 | 0.657 | 72.5 |
+| GRU 512, 1-s rollouts | 1.14 | **3.59** | **16.32** | **0.694** | **55.5** |
+
+- **60 frames:** 17% [15, 18] lower, paired on seed means. Seeds are tight: 16.32, 16.33, 16.32.
+- **10 frames:** 14% [13, 15] lower.
+- **Data vs size:** GRU 512 on 14K replays (16.3) matches GRU 256 on 68K (16.4–17.0).
+- **Negative:** 1-frame error is not better (1.14 against 1.07).
 
 - **Improvement — one model for both:** It has the best 60-frame error yet (15.07; 16.39 on the 20K test vs 16.98), all 12 fields beat the best baseline at 60f, and 10-second drift is 2.1× lower than its starting point (52 → 25). The dreamed characters stay as spread out as the real ones (43 vs 44 units from centre at 10 s), and 2-second drift is the lowest of any model.
 - **Negative:** 10-frame error is 14% worse than the roll60 model (3.45 vs 3.03), and 60-frame action accuracy is 0.691 vs 0.696.
