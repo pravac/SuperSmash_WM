@@ -403,6 +403,21 @@ The first three columns are test-set error on the 78 original test replays; the 
 - **Long horizons:** median 10-second gap 26.6 (was 27.8 on the same 300 clips); mean paired change 0.8 [-0.2, 1.8], not significant. At 5 s it is 0.8 [0.1, 1.6] lower.
 - **Decision:** The first fine-tune stays the main model; RL agents and all comparisons use it.
 
+**Improvement — a bigger GRU (hidden 512, 3.7M parameters) is better on everything:** same recipe, `gru512_full_kin_roll60_mask_stable` (6 epochs, 13.5 h), then the same 5-second fine-tune, `gru512_full_kin_seq300_roll240_mask_stable_tw3_ft` (2 epochs, 6 h).
+
+| 1,477 test replays | 1 frame | 10 frames | 60 frames | action acc 60f | uplift vs best baseline | gap at 10 s |
+|---|---|---|---|---|---|---|
+| GRU 256, 1-s windows | 1.21 | 3.55 | 16.98 | 0.690 | +59% | 54.7 |
+| GRU 256, 5-s fine-tune (main model) | **0.85** | 3.97 | 16.39 | 0.686 | +60% | 27.8 |
+| GRU 512, 1-s windows | 1.09 | **2.96** | 13.45 | **0.747** | +67% | 48.4 |
+| **GRU 512, 5-s fine-tune** | 0.87 | 3.15 | **12.80** | 0.745 | **+69%** | **22.4** |
+
+- **60 frames:** 22% [20, 24] lower error than the main model, paired over test replays. 10 frames: 21% [19, 22] lower.
+- **10 seconds:** median gap 22.4 against 27.8; mean paired reduction 13% [8, 18] over 300 clips. Dream spread 44.0 against 42.3 real, so no collapse.
+- **1 frame:** unchanged (0.87 against 0.85).
+- **Meaning:** The 1.3M model was limited by capacity, not by the recipe. Validation loss fell from 1.65 to 1.24 at 1-s windows.
+- **Not done:** RL agents, LLM comparisons and the browser demo still use the 256 model. Whether agents trained in the 512 model play better is untested. One seed.
+
 - **Improvement — one model for both:** It has the best 60-frame error yet (15.07; 16.39 on the 20K test vs 16.98), all 12 fields beat the best baseline at 60f, and 10-second drift is 2.1× lower than its starting point (52 → 25). The dreamed characters stay as spread out as the real ones (43 vs 44 units from centre at 10 s), and 2-second drift is the lowest of any model.
 - **Negative:** 10-frame error is 14% worse than the roll60 model (3.45 vs 3.03), and 60-frame action accuracy is 0.691 vs 0.696.
 - This model now drives every mode of the browser game. An RL fighter is being retrained in it.
@@ -798,4 +813,25 @@ A paper draft is in `paper/` (`main.tex`; tables and figures are rebuilt from ru
   - Each stronger agent is one seed.
   - Both world models learned from the same replays. slippi-ai trained in the real game and sees here a state without invulnerability or items.
   - This does not show our agent would beat slippi-ai in the real game.
+
+**Combined recipe, three seeds (`agent_v10_big_d22_h180_8k_s7/8/9`, `logs/opt/rl_big_long.sh`):** RL from the bigger delay-trained BC for 8,000 iterations, about 3 hours each.
+
+| Player (delay 21) | Own world model, 4,019 episodes | Neutral world model, 2,014 episodes |
+|---|---|---|
+| Combined, seed 7 | +0.096 [0.083, 0.109] | +0.103 [0.089, 0.118] |
+| Combined, seed 8 | **+0.102** [0.089, 0.114] | +0.104 [0.089, 0.118] |
+| Combined, seed 9 | +0.099 [0.086, 0.112] | **+0.111** [0.096, 0.125] |
+| slippi-ai master | +0.013 | +0.075 |
+| slippi-ai super-gm | +0.006 | +0.057 |
+
+| Paired difference (mean of 3 seeds minus other) | Own world model | Neutral world model |
+|---|---|---|
+| vs slippi-ai master | +0.086 [0.076, 0.096] | +0.031 [0.021, 0.041] |
+| vs slippi-ai super-gm | +0.093 [0.083, 0.103] | +0.049 [0.038, 0.060] |
+| vs bigger BC, 3,000 iterations | +0.026 [0.018, 0.035] | +0.016 [0.008, 0.024] |
+| vs small BC, 8,000 iterations | +0.029 [0.020, 0.038] | +0.015 [0.005, 0.026] |
+
+- **Improvement — clear win over slippi-ai at equal delay:** Every seed beats master and super-gm in both world models, all intervals above zero. On neutral ground the lead over master doubled, from 0.015 to 0.031.
+- **Improvement — the two changes add up:** The combined recipe beats each change alone in both world models.
+- **Caveat, unchanged:** All of this is inside learned world models; no real-game test.
 

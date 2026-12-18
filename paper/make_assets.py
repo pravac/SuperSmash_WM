@@ -40,6 +40,8 @@ FULL = [
     ("GRU, 1-s, weight 3, input $t{+}1$", "gru_full_kin_roll60_mask_stable_tw3_next"),
     ("Transformer, 1-s, input $t{+}1$", "tf_full_kin_roll60_mask_stable_next"),
     ("GRU, 1-s $\\rightarrow$ 5-s fine-tune (ours)", "gru_full_kin_seq300_roll240_mask_stable_tw3_ft"),
+    ("GRU, hidden 512, 1-s windows", "gru512_full_kin_roll60_mask_stable"),
+    ("GRU, hidden 512, 1-s $\\rightarrow$ 5-s fine-tune", "gru512_full_kin_seq300_roll240_mask_stable_tw3_ft"),
 ]
 # 14K-replay configurations, three seeds each (seed 7 runs predate runs/paper/).
 SEEDED = [
