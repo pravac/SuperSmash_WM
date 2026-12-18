@@ -416,7 +416,7 @@ The first three columns are test-set error on the 78 original test replays; the 
 - **10 seconds:** median gap 22.4 against 27.8; mean paired reduction 13% [8, 18] over 300 clips. Dream spread 44.0 against 42.3 real, so no collapse.
 - **1 frame:** unchanged (0.87 against 0.85).
 - **Meaning:** The 1.3M model was limited by capacity, not by the recipe. Validation loss fell from 1.65 to 1.24 at 1-s windows.
-- **Not done:** RL agents, LLM comparisons and the browser demo still use the 256 model. Whether agents trained in the 512 model play better is untested. One seed.
+- **Not done:** RL agents, LLM comparisons and the browser demo still use the 256 model. Agents trained in the 512 model do not play better (see the slippi-ai section). One seed.
 
 - **Improvement — one model for both:** It has the best 60-frame error yet (15.07; 16.39 on the 20K test vs 16.98), all 12 fields beat the best baseline at 60f, and 10-second drift is 2.1× lower than its starting point (52 → 25). The dreamed characters stay as spread out as the real ones (43 vs 44 units from centre at 10 s), and 2-second drift is the lowest of any model.
 - **Negative:** 10-frame error is 14% worse than the roll60 model (3.45 vs 3.03), and 60-frame action accuracy is 0.691 vs 0.696.
@@ -834,4 +834,16 @@ A paper draft is in `paper/` (`main.tex`; tables and figures are rebuilt from ru
 - **Improvement — clear win over slippi-ai at equal delay:** Every seed beats master and super-gm in both world models, all intervals above zero. On neutral ground the lead over master doubled, from 0.015 to 0.031.
 - **Improvement — the two changes add up:** The combined recipe beats each change alone in both world models.
 - **Caveat, unchanged:** All of this is inside learned world models; no real-game test.
+
+**Negative — RL inside the bigger world model does not play better (`agent_v11_wm512_big_d22_h180_8k_s7/8/9`, `logs/opt/rl_wm512.sh`):** same combined recipe, dreamed in the hidden-512 GRU.
+
+| Trained in | Neutral transformer, 2,014 episodes | GRU 256, 4,019 episodes |
+|---|---|---|
+| GRU 256 (3 seeds) | +0.103 / +0.104 / +0.111 | +0.096 / +0.102 / +0.099 (home) |
+| GRU 512 (3 seeds) | +0.105 / +0.100 / +0.100 | +0.087 / +0.086 / +0.094 |
+| Paired, 512 minus 256 (seed means) | -0.004 [-0.010, 0.002] | -0.010 [-0.017, -0.004] |
+
+- **Neutral ground:** a tie. The 22% better simulator did not make a better player.
+- **In GRU 256:** slightly lower, as expected, since the other agents trained there.
+- **Improvement — the slippi-ai win is robust:** These agents never trained in either test world model and still beat master by +0.027 [0.016, 0.037] (transformer) and +0.075 [0.065, 0.085] (GRU 256).
 
