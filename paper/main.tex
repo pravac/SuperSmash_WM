@@ -52,8 +52,9 @@ Prior Melee AI has focused on policies: deep RL against the game's built-in oppo
 \begin{itemize}
 \item A replay-trained, state-based world model for Melee that beats physics baselines by \bestUpliftSixty\% at one second on \testReplays{} held-out replays and on 12 of 12 state fields (\S\ref{sec:results}).
 \item An uplift ledger: the measured contribution of each design decision, with bootstrap confidence intervals over replays and three training seeds (\S\ref{sec:ablation}), and comparisons against a causal transformer, an MLP and a DreamerV3-style RSSM trained with the same data and recipe.
-\item A comparison with a frontier LLM used as a world model and as a player on the same test cases (\S\ref{sec:llm}).
+\item A comparison with a frontier LLM used as a world model and as a player on the same test cases, and with two smaller open LLMs fine-tuned on our data (\S\ref{sec:llm}).
 \item Dream-only reinforcement learning with a replay-opponent test that measures how far the dream's reward can be trusted (\S\ref{sec:rl}).
+\item A comparison with slippi-ai, the strongest open Melee agent, at equal reaction delay: our dream-trained agent scores above its released models on three seeds, both in our world model and in a second world model that no agent trained in (\S\ref{sec:rl}).
 \item A record of the problems we hit and the negative results (\S\ref{sec:problems}).
 \end{itemize}
 
@@ -334,18 +335,18 @@ We list the problems that cost the most time, because several are easy to repeat
 \label{sec:limitations}
 
 \begin{itemize}
-\item \textbf{No real-game evaluation.} All RL results are inside the dream. We did not run the agent in the real game (Dolphin), so transfer is unknown. The replay-opponent test bounds the dream's reward error but cannot capture how a real opponent would react.
+\item \textbf{No real-game evaluation.} All RL results are inside the dream. We did not run the agent in the real game (Dolphin), so transfer is unknown. This includes the comparison with slippi-ai, which was trained in the real game and is tested here outside it. The replay-opponent test bounds the dream's reward error but cannot capture how a real opponent would react.
 \item \textbf{Inflated damage and no respawns.} The dream inflates damage by 36--53\% and ends at the first lost stock.
 \item \textbf{Incomplete state.} Projectiles, items and hitboxes are absent from the state, so their effects can only be inferred.
 \item \textbf{Chaos.} Melee is sensitive to small differences; beyond a few seconds, a single hit or miss separates dream and reality, so long-horizon error partly reflects irreducible uncertainty that a deterministic model cannot represent. The RSSM baseline is a first step towards a stochastic model.
-\item \textbf{One LLM.} We test a single open frontier model, run locally; other models and prompting strategies (e.g.\ tool use or code-writing simulators) may do better.
+\item \textbf{Few LLMs.} We test a single open frontier model and two smaller fine-tuned ones, all run locally; other models and prompting strategies (e.g.\ tool use or code-writing simulators) may do better.
 \item \textbf{Single seed for full-data models.} Each 68K-replay model was trained once ($\sim$12--22 GPU-hours each); seed variation is measured on the 14K-replay set.
 \end{itemize}
 
 % =============================================================================================
 \section{Conclusion}
 
-A small recurrent network trained on human replays is a good one-second simulator of Melee and, with long-window training, a plausible ten-second one. Most of its advantage comes from training on its own rollouts with a stable recipe and from data; architecture matters less once rollouts are trained. A 120B frontier LLM with general knowledge of the game does no better than copying the last frame at one second, even when it reasons for minutes per question. LoRA fine-tuning on our data makes 9B- and 30B-parameter LLMs the best one-frame predictors and beats copy last, but their one-second error is still about twice the GRU's. This argues for small, specialized, data-trained models for fast game dynamics. Inside the learned simulator, an RL agent regularized towards human play learns to survive and, with longer dreams, to take stocks. Whether that transfers to the real game is the next question.
+A small recurrent network trained on human replays is a good one-second simulator of Melee and, with long-window training, a plausible ten-second one. Most of its advantage comes from training on its own rollouts with a stable recipe and from data; architecture matters less once rollouts are trained. A 120B frontier LLM with general knowledge of the game does no better than copying the last frame at one second, even when it reasons for minutes per question. LoRA fine-tuning on our data makes 9B- and 30B-parameter LLMs the best one-frame predictors and beats copy last, but their one-second error is still about twice the GRU's, and four times the fine-tuning data narrows the gap by only 9\%. This argues for small, specialized, data-trained models for fast game dynamics. Inside the learned simulator, an RL agent regularized towards human play learns to survive and, with longer dreams, to take stocks. Trained with a human-like reaction delay, it scores above slippi-ai's released models at equal delay, including in a world model it never trained in. A larger network with the same recipe is a better simulator still (22\% lower one-second error). Whether any of this transfers to the real game is the next question.
 
 \paragraph{Reproducibility.} Code, configuration files, the evaluation scripts that produce every table and figure, and a browser demo in which a human can play against the agent inside the dream are available at \url{https://github.com/pravac/SuperSmash_WM}.
 
