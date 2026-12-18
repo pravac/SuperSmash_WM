@@ -48,6 +48,7 @@ SEEDED = [
     ("GRU, teacher forcing only", "gru_tf0", {}),
     ("GRU, 1-s rollouts", "gru_roll60", {7: "gru20k_kin_roll60_mask_stable", 8: "gru20k_kin_roll60_mask_stable_seed8"}),
     ("GRU, hidden 512, 1-s rollouts", "gru512_roll60", {}),
+    ("GRU, hidden 1024, 1-s rollouts, lr $3{\\times}10^{-4}$", "gru1024_lr3e4_roll60", {}),
     ("GRU, 1-s, weight 3, input $t{+}1$", "gru_roll60_tw3_next", {7: "gru20k_kin_roll60_mask_stable_tw3_next"}),
     ("GRU, 5-s rollouts, weight 3, input $t{+}1$", "gru_roll240_tw3_next", {7: "gru20k_kin_seq300_roll240_mask_stable_tw3_next"}),
     ("Transformer, 1-s rollouts", "tf_roll60", {7: "tf20k_kin_roll60_mask_stable"}),
