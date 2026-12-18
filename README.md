@@ -430,6 +430,19 @@ The first three columns are test-set error on the 78 original test replays; the 
 - **Data vs size:** GRU 512 on 14K replays (16.3) matches GRU 256 on 68K (16.4–17.0).
 - **Negative:** 1-frame error is not better (1.14 against 1.07).
 
+**Hidden 1024 (12.1M parameters), 14K replays, three seeds (`logs/opt/gru1024_seeds.sh`, `logs/opt/gru1024_lr_seeds.sh`):**
+
+| 14K replays, 3 seeds | lr | 1 frame | 10 frames | 60 frames | action acc 60f | gap at 10 s |
+|---|---|---|---|---|---|---|
+| GRU 512 | 1e-3 | 1.14 | 3.59 | 16.32 | 0.694 | 55.5 |
+| GRU 1024, per seed (`gru1024_roll60_s*`) | 1e-3 | 2.62 / 1.31 / 0.87 | 13.09 / 7.01 / 5.10 | 38.73 / 27.40 / 21.67 | 0.204 / 0.463 / 0.589 | 96.5 / 76.9 / 82.2 |
+| GRU 1024 (`gru1024_lr3e4_roll60_s*`) | 3e-4 | **1.07** | **3.51** | **15.66** | **0.697** | **53.2** (51.0 / 50.4 / 56.5) |
+
+- **Negative — the recipe is unstable at width 1024 with lr 1e-3:** Two of three seeds diverged in the first epochs (validation loss near 70, against 1.6 for GRU 512). The third trained but ended worse than GRU 512.
+- **Fix:** lr 3e-4. All three seeds train and agree (15.57, 15.70, 15.72).
+- **Improvement, but small:** 60-frame error is 4% [3, 5] lower than GRU 512, for 3.3× the parameters. 256 → 512 gave 17%.
+- **Decision:** No full-data 1024 run. GRU 512 is the size to use.
+
 - **Improvement — one model for both:** It has the best 60-frame error yet (15.07; 16.39 on the 20K test vs 16.98), all 12 fields beat the best baseline at 60f, and 10-second drift is 2.1× lower than its starting point (52 → 25). The dreamed characters stay as spread out as the real ones (43 vs 44 units from centre at 10 s), and 2-second drift is the lowest of any model.
 - **Negative:** 10-frame error is 14% worse than the roll60 model (3.45 vs 3.03), and 60-frame action accuracy is 0.691 vs 0.696.
 - This model now drives every mode of the browser game. An RL fighter is being retrained in it.
