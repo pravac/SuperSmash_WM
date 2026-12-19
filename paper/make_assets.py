@@ -406,6 +406,15 @@ def table_llm_player() -> dict | None:
         lines.append(f"{label} & {m['episodes']} & " + " & ".join(
             ci(m[k], 3 if k in ("return", "stocks_taken", "stocks_lost") else 2)
             for k in ("return", "damage_dealt", "damage_taken", "stocks_taken", "stocks_lost")) + " \\\\")
+    think = load(RUNS / "llm_player" / "nemotron_think.json")
+    if think:  # separate, smaller run: its own baselines on the same 64 episodes
+        lines.append("\\midrule")
+        for name, label in (("bc", "Behavior cloning (64-episode subset)"), ("random_moves", "Random moves (64-episode subset)"),
+                            ("llm_think", "Nemotron 3.5 Super, reasoning")):
+            m = think["methods"][name]
+            lines.append(f"{label} & {m.get('episodes', think['episodes'])} & " + " & ".join(
+                ci(m[k], 3 if k in ("return", "stocks_taken", "stocks_lost") else 2)
+                for k in ("return", "damage_dealt", "damage_taken", "stocks_taken", "stocks_lost")) + " \\\\")
     lines += ["\\bottomrule", "\\end{tabular}"]
     write("llm_player.tex", "\n".join(lines) + "\n")
     return data

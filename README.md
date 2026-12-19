@@ -742,7 +742,20 @@ A paper draft is in `paper/` (`main.tex`; tables and figures are rebuilt from ru
 | RL, 3-s dreams | **+0.092** | **0.066** | **0.043** |
 
 - **Negative for the LLM:** It beats random moves (+0.083 [0.045, 0.120] paired) but loses to BC (-0.080 [-0.118, -0.044]). It loses twice as many stocks, mostly by drifting off stage: 41% of its moves go right and 11% left.
-- **Reasoning mode not measured:** It took a median 47 s per decision, and the shared inference server went down mid-run.
+- **Reasoning mode, first attempt failed:** It took a median 47 s per decision at 16 requests at once, and the shared inference server went down mid-run.
+- **Reasoning mode, rerun (`runs/llm_player/nemotron_think.json`, 64 test episodes, 4 requests at once, 2.9 h):**
+
+  | Player (same 64 episodes) | Return | Stocks taken | Stocks lost |
+  |---|---|---|---|
+  | Random moves | -0.179 | 0.016 | 0.172 |
+  | Nemotron, reasoning | -0.050 [-0.136, 0.034] | 0.031 | 0.078 |
+  | Behavior cloning | +0.044 | 0.062 | 0.031 |
+  | RL, 3-s dreams | **+0.109** | 0.031 | **0.016** |
+
+  - **Improvement for the LLM:** Reasoning beats random moves by +0.129 [0.018, 0.247], paired. The left–right bias is gone (31% right, 27% left).
+  - **Negative for the LLM:** Still below the RL agent (-0.159 [-0.236, -0.094]). Below BC by -0.093 [-0.203, 0.004], which does not exclude zero.
+  - **Cost:** median 27 s and 3,300 tokens per decision; 34 of 1,095 answers hit the 16,000-token limit and 33 moves fell back to waiting. About 160× too slow for real-time play.
+  - **Caveat:** 64 episodes, so intervals are wide. Not the same episodes as the 512-episode table, so compare within this table only.
 - **New option — `--replay <responses.jsonl>`:** Recomputes results from logged moves without calling the LLM. The dream is deterministic, so it reproduces the games exactly.
 
 **Qwen3.5-9B trained as a player with RL in the dream (`src/llm_player_rl.py`):** Same menu, prompt and 512 test episodes as the Nemotron player. Each update plays 16 training starts 4 times with sampled answers. Every answer gets its episode's return minus its group's mean (a GRPO-style baseline). LoRA rank 16, lr 2e-5, about 75 s per update on one GPU.
