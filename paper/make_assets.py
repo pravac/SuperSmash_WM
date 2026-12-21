@@ -421,6 +421,14 @@ def table_llm_player() -> dict | None:
 
 
 # ---------------------------------------------------------------------------------------------
+def below_legend(fig, ax) -> None:
+    """Legend under the axes, with fixed margins and no tight cropping, so figures placed
+    side by side come out the same size with their axes level."""
+    fig.subplots_adjust(left=0.16, right=0.975, top=0.975, bottom=0.34)
+    fig.legend(*ax.get_legend_handles_labels(), fontsize=6, loc="lower center", bbox_to_anchor=(0.5, 0.01),
+               ncol=2, columnspacing=1.0, handlelength=1.8)
+
+
 def figures(main_evals: dict, seeds: dict) -> None:
     import matplotlib
     matplotlib.use("Agg")
@@ -433,7 +441,7 @@ def figures(main_evals: dict, seeds: dict) -> None:
 
     # 1. Error vs horizon.
     if main_evals:
-        fig, ax = plt.subplots(figsize=(3.4, 2.4))
+        fig, ax = plt.subplots(figsize=(3.4, 3.0))
         any_eval = next(iter(main_evals.values()))
         steps = np.arange(1, 61)
         for i, (name, label) in enumerate((("copy_last", "Copy last frame"), ("constant_velocity", "Constant velocity"))):
@@ -444,8 +452,8 @@ def figures(main_evals: dict, seeds: dict) -> None:
         ax.set_xlabel("Frames predicted open loop")
         ax.set_ylabel("Position error (units)")
         ax.set_ylim(0, 45)
-        ax.legend(fontsize=6.5, loc="upper center", bbox_to_anchor=(0.5, -0.24), ncol=2, columnspacing=1.0, handlelength=1.8)  # below the axes: never over the curves
-        fig.savefig(FIGURES / "error_vs_horizon.pdf")
+        below_legend(fig, ax)
+        fig.savefig(FIGURES / "error_vs_horizon.pdf", bbox_inches=fig.bbox_inches)  # exact figure size, not the tight crop
         plt.close(fig)
         print("wrote figures/error_vs_horizon.pdf")
 
@@ -456,7 +464,7 @@ def figures(main_evals: dict, seeds: dict) -> None:
     longs = [(label, load(RUNS / run / "paper_long.json")) for label, run in runs]
     longs = [(label, l) for label, l in longs if l]
     if longs:
-        fig, ax = plt.subplots(figsize=(3.4, 2.4))
+        fig, ax = plt.subplots(figsize=(3.4, 3.0))
         seconds = sorted(longs[0][1]["per_clip"], key=float)
         xs = [float(s) for s in seconds]
         for i, (label, l) in enumerate(longs):
@@ -468,8 +476,8 @@ def figures(main_evals: dict, seeds: dict) -> None:
             ax.plot(xs, [np.median(l["per_clip"][s][key]) for s in seconds], color="#6b6b6b", linestyle=style, label=label)
         ax.set_xlabel("Seconds dreamed")
         ax.set_ylabel("Median dream-to-real gap (units)")
-        ax.legend(fontsize=6.5, loc="upper center", bbox_to_anchor=(0.5, -0.24), ncol=2, columnspacing=1.0, handlelength=1.8)  # below the axes: never over the curves
-        fig.savefig(FIGURES / "drift.pdf")
+        below_legend(fig, ax)
+        fig.savefig(FIGURES / "drift.pdf", bbox_inches=fig.bbox_inches)  # exact figure size, not the tight crop
         plt.close(fig)
         print("wrote figures/drift.pdf")
 
