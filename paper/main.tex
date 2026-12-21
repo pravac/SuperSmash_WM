@@ -10,6 +10,7 @@
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
 \usepackage{caption}
+\usepackage{placeins}
 \captionsetup{font=small,labelfont=bf}
 
 % Pending numbers (filled in when the corresponding runs finish).
@@ -180,6 +181,7 @@ Table~\ref{tab:ledger} records the development path. The decisive step is rollou
 
 \paragraph{Events.} By event type (Appendix Table~\ref{tab:events}), the largest gains over the baselines are at landings and ledge grabs, where a constant-velocity extrapolation passes through the floor or the ledge. The model gains least on respawns, which the teleport mask removes from training; a model trained without the mask learns respawns ($+75$--$85\%$) but is weaker on everything else.
 
+\FloatBarrier % place the seed table and figure before this subsection, not in the middle of its first paragraph
 \subsection{Long-horizon drift}
 \label{sec:drift}
 
