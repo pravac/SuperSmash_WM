@@ -444,7 +444,7 @@ def figures(main_evals: dict, seeds: dict) -> None:
         ax.set_xlabel("Frames predicted open loop")
         ax.set_ylabel("Position error (units)")
         ax.set_ylim(0, 45)
-        ax.legend(fontsize=6.5, loc="upper left")
+        ax.legend(fontsize=6.5, loc="upper center", bbox_to_anchor=(0.5, -0.24), ncol=2, columnspacing=1.0, handlelength=1.8)  # below the axes: never over the curves
         fig.savefig(FIGURES / "error_vs_horizon.pdf")
         plt.close(fig)
         print("wrote figures/error_vs_horizon.pdf")
@@ -467,8 +467,8 @@ def figures(main_evals: dict, seeds: dict) -> None:
         for key, label, style in (("stay", "Guess: stays where it started", "--"), ("centre", "Guess: stage centre", ":")):
             ax.plot(xs, [np.median(l["per_clip"][s][key]) for s in seconds], color="#6b6b6b", linestyle=style, label=label)
         ax.set_xlabel("Seconds dreamed")
-        ax.set_ylabel("Median dream--real gap (units)")
-        ax.legend(fontsize=6, loc="upper left")
+        ax.set_ylabel("Median dream-to-real gap (units)")
+        ax.legend(fontsize=6.5, loc="upper center", bbox_to_anchor=(0.5, -0.24), ncol=2, columnspacing=1.0, handlelength=1.8)  # below the axes: never over the curves
         fig.savefig(FIGURES / "drift.pdf")
         plt.close(fig)
         print("wrote figures/drift.pdf")
