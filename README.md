@@ -74,7 +74,7 @@ Epoch 19 completed on GPU 2. The latest checkpoint reports:
 - Constant-velocity baseline: 0.0, 0.109, and 0.500 units at 1, 10, and 60 frames.
 - 1-frame action accuracy: 1.0; 10/60-frame action accuracy: 0.0 in the 20-replay sample.
 
-These are small-sample held-out smoke results, not final 1,000-replay benchmark results. The GRU currently does not beat the copy or constant-velocity position baselines. Remaining v1 work is to improve rollout stability, evaluate more held-out replays, and add event-specific error breakdowns.
+These are small-sample smoke results on replays the model did not train on, not final 1,000-replay benchmark results. The GRU currently does not beat the copy or constant-velocity position baselines. Remaining v1 work is to improve rollout stability, evaluate on more replays the model did not train on, and add event-specific error breakdowns.
 
 ## Weighted-Loss Experiment
 
